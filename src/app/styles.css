@@ -7,8 +7,16 @@
   text-rendering: optimizeLegibility;
   --ink: #23332d;
   --muted: #62706a;
+  --parchment: #f0eee7;
   --paper: #fffefa;
   --paper-edge: #d7d2c4;
+  --board-parchment: #f7f5ed;
+  --board-edge: #7a887e;
+  --table-wood: #76583d;
+  --table-wood-deep: #4e3929;
+  --table-wood-light: #ad9670;
+  --map-contour: rgb(83 67 44 / 6%);
+  --minimum-target-size: 2.75rem;
   --forest: #244337;
   --forest-light: #315d49;
   --gold: #b38331;
@@ -26,7 +34,7 @@ body {
   margin: 0;
   background:
     radial-gradient(ellipse at 18% 0%, rgb(255 255 255 / 84%), transparent 48rem),
-    #f0eee7;
+    var(--parchment);
 }
 
 button,
@@ -56,6 +64,10 @@ select:focus-visible,
 
 .app-shell {
   min-height: 100vh;
+  background-color: var(--parchment);
+  background-image:
+    radial-gradient(ellipse at 12% 18%, transparent 0 14rem, var(--map-contour) 14.06rem 14.12rem, transparent 14.18rem),
+    radial-gradient(ellipse at 86% 72%, transparent 0 11rem, var(--map-contour) 11.06rem 11.12rem, transparent 11.18rem);
 }
 
 .app-header {
@@ -124,7 +136,7 @@ select:focus-visible,
 .toolbar-button,
 .mode-button {
   display: inline-flex;
-  min-height: 2.35rem;
+  min-height: var(--minimum-target-size);
   align-items: center;
   justify-content: center;
   padding: 0.48rem 0.75rem;
@@ -208,7 +220,7 @@ select:focus-visible,
 }
 
 .bot-speed-field select {
-  min-height: 2.35rem;
+  min-height: var(--minimum-target-size);
   padding: 0.35rem 0.5rem;
   border: 1px solid #aeb8af;
   border-radius: 0.5rem;
@@ -323,7 +335,7 @@ select:focus-visible,
 .control-stack select,
 #manual-roll {
   width: 100%;
-  min-height: 2.6rem;
+  min-height: var(--minimum-target-size);
   padding: 0.5rem 0.65rem;
   border: 1px solid #aeb8af;
   border-radius: 0.5rem;
@@ -481,7 +493,7 @@ select:focus-visible,
 .primary-button,
 .command-button,
 .secondary-button {
-  min-height: 2.5rem;
+  min-height: var(--minimum-target-size);
   padding: 0.58rem 0.82rem;
   border: 1px solid #294f3b;
   border-radius: 0.58rem;
@@ -514,7 +526,10 @@ select:focus-visible,
 
 .game-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr) minmax(18rem, 23rem);
+  grid-template-areas:
+    "roster board feedback"
+    "roster board inspector";
   align-items: start;
   gap: 1rem;
   max-width: 1680px;
@@ -522,12 +537,53 @@ select:focus-visible,
   padding: 1rem clamp(0.75rem, 2vw, 1.5rem) 2rem;
 }
 
-.game-column,
-.side-column {
-  display: grid;
-  align-content: start;
-  gap: 0.85rem;
+.roster-column,
+.board-column,
+.inspector-column {
   min-width: 0;
+}
+
+.roster-column {
+  grid-area: roster;
+}
+
+.roster-column .status-card {
+  border-top: 4px solid var(--table-wood);
+}
+
+.roster-column .character-status-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.board-column {
+  display: grid;
+  grid-area: board;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+.inspector-column {
+  display: grid;
+  grid-area: inspector;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+}
+
+.board-column > *,
+.inspector-column > *,
+.roster-column > * {
+  min-width: 0;
+}
+
+.turn-prompt {
+  grid-area: feedback;
+  min-width: 0;
+}
+
+.character-info-card {
+  border-left: 4px solid var(--table-wood-light);
 }
 
 .card {
@@ -568,6 +624,8 @@ select:focus-visible,
 
 .board-card {
   padding: 0.85rem;
+  border: 0.35rem solid var(--table-wood);
+  box-shadow: 0 3px 0 var(--table-wood-deep), var(--shadow);
 }
 
 .board-heading,
@@ -596,9 +654,10 @@ select:focus-visible,
 
 .board-viewport {
   overflow: auto;
-  border: 1px solid #d5d9d0;
+  overscroll-behavior: contain;
+  border: 1px solid var(--table-wood-light);
   border-radius: 0.7rem;
-  background: #fafbf7;
+  background: var(--board-parchment);
 }
 
 .board-svg {
@@ -610,13 +669,13 @@ select:focus-visible,
 }
 
 .board-background {
-  fill: #f7f5ed;
-  stroke: #bec7bc;
+  fill: var(--board-parchment);
+  stroke: var(--table-wood-light);
   stroke-width: 2;
 }
 
 .board-edge {
-  stroke: #c7cec4;
+  stroke: var(--board-edge);
   stroke-width: 3;
   stroke-linecap: round;
 }
@@ -630,7 +689,7 @@ select:focus-visible,
 }
 
 .node-dot {
-  fill: #89978d;
+  fill: var(--board-edge);
   pointer-events: none;
 }
 
@@ -885,7 +944,7 @@ select:focus-visible,
 }
 
 .mode-button {
-  min-height: 2rem;
+  min-height: var(--minimum-target-size);
   padding: 0.35rem 0.6rem;
   border-color: #8c9f91;
   color: #294d3a;
@@ -1006,13 +1065,13 @@ select:focus-visible,
 }
 
 .selected-action-target .secondary-button {
-  min-height: 2.25rem;
+  min-height: var(--minimum-target-size);
   padding: 0.45rem 0.62rem;
   font-size: 0.76rem;
 }
 
 .command-button {
-  min-height: 2.25rem;
+  min-height: var(--minimum-target-size);
   padding: 0.45rem 0.62rem;
   font-size: 0.76rem;
 }
@@ -1132,7 +1191,10 @@ select:focus-visible,
 }
 
 .character-info-button {
-  padding: 0;
+  display: inline-flex;
+  min-height: var(--minimum-target-size);
+  align-items: center;
+  padding: 0 0.25rem;
   border: 0;
   color: var(--ink);
   background: transparent;
@@ -1198,8 +1260,8 @@ select:focus-visible,
 
 .status-row {
   display: grid;
-  grid-template-columns: 1.45rem minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: 1.45rem minmax(0, 1fr);
+  align-items: start;
   gap: 0.5rem;
   padding: 0.38rem 0.45rem;
   border-radius: 0.45rem;
@@ -1245,9 +1307,10 @@ select:focus-visible,
 }
 
 .status-location {
+  grid-column: 2;
   color: var(--muted);
   font-size: 0.68rem;
-  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .stack-status-list li {
@@ -1400,6 +1463,16 @@ select:focus-visible,
   clip-path: inset(50%);
 }
 
+@media (max-width: 1439px) {
+  .game-layout {
+    grid-template-columns: minmax(0, 1.8fr) minmax(15rem, 0.9fr);
+    grid-template-areas:
+      "feedback feedback"
+      "board roster"
+      "inspector inspector";
+  }
+}
+
 @media (max-width: 1100px) {
   .app-header {
     align-items: flex-start;
@@ -1409,23 +1482,21 @@ select:focus-visible,
   .toolbar {
     justify-content: flex-start;
   }
+}
 
+@media (max-width: 900px) {
   .game-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .side-column {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .log-card {
-    grid-column: 1 / -1;
+    grid-template-areas:
+      "feedback"
+      "board"
+      "roster"
+      "inspector";
   }
 }
 
 @media (max-width: 700px) {
-  .setup-grid,
-  .side-column {
+  .setup-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1445,12 +1516,8 @@ select:focus-visible,
     justify-content: flex-start;
   }
 
-  .status-row {
-    grid-template-columns: 1.45rem minmax(0, 1fr) auto;
-  }
-
   .status-location {
-    max-width: 8.5rem;
+    text-align: left;
   }
 }
 

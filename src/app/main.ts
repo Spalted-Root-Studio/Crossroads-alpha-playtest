@@ -1285,8 +1285,8 @@ function renderGame(): string {
   const board = renderBoard(state);
 
   return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
-    <div class="game-column">
-      ${renderPromptDetail(state, commandsForRender)}
+    ${renderPromptDetail(state, commandsForRender)}
+    <section class="board-column" aria-label="Game board and result">
       <section class="card board-card" aria-labelledby="board-title">
         <div class="board-heading">
           <div><h3 id="board-title">Game board</h3><p>${state.phase === 'placeCharacters' ? 'Place characters on perimeter points.' : state.phase === 'placeBarriers' ? 'Place only a segment offered by the engine.' : `Current player: ${escapeHtml(currentPlayer)}`}</p></div>
@@ -1296,17 +1296,19 @@ function renderGame(): string {
         <p class="board-help" id="board-instruction" tabindex="-1" aria-live="polite">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
       </section>
       ${renderResult(state)}
-    </div>
-    <aside class="side-column" aria-label="Game controls and information">
-      ${renderDiceTray(state)}
+    </section>
+    <aside class="roster-column" aria-label="Shared character roster">
+      ${renderCharacterStatus(state)}
+    </aside>
+    <aside class="inspector-column" aria-label="Selected Hero details and game information">
       ${renderCharacterInfo(state)}
+      ${renderDiceTray(state)}
       <section class="card controls-card" aria-labelledby="controls-title">
         <h3 id="controls-title">Game controls</h3>
         <div id="phase-controls">${phaseControls}</div>
       </section>
       ${renderScores(state)}
       ${renderStacksAndBarriers(state)}
-      ${renderCharacterStatus(state)}
       ${renderLog(state)}
     </aside>
   </main>`;
