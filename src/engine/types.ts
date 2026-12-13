@@ -1,0 +1,229 @@
+import type { Pos, SegmentKey } from './board';
+import type { Card } from './cards';
+import type { PLAYTEST_RULESET, RULEBOOK } from './version';
+
+export interface CharacterDef {
+  id: string;
+  name: string;
+  /** Id of a registered Action handler; omitted for passive-only characters. */
+  action?: string;
+  /** Difficulty Class for the Action check. */
+  dc?: number;
+  passives?: PassiveId[];
+}
+
+export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'restrain' | 'vault';
+
+export const BOT_STRATEGIES = ['hybrid', 'pointFocused', 'obstructionFocused'] as const;
+export type BotStrategy = (typeof BOT_STRATEGIES)[number];
+
+export type PlayerSeat =
+  | { controller: 'human'; strategy?: never }
+  | { controller: 'bot'; strategy: BotStrategy };
+
+export interface GameConfig {
+  /** Player names in clockwise seating order (2–6). */
+  players: string[];
+  /** One controller per player; omitted for backward-compatible all-human games. */
+  seats?: PlayerSeat[];
+  /** Shared characters, or the candidate pool when `characterSelection` is set. */
+  characters: CharacterDef[];
+  /** Optional engine-driven draft from a canonical core-only or mixed pool. */
+  characterSelection?: CharacterSelection;
+  /** Cards per stack (3–15). */
+  stackSize: number;
+  seed: number;
+  /** Defaults to the board's crest sites: (3,3), (5,3), (4,5). */
+  stackPositions?: [Pos, Pos, Pos];
+  /** 'auto' (default) places characters on random perimeter intersections; 'manual' adds a placement phase; a map fixes positions. */
+  characterPlacement?: 'auto' | 'manual' | Record<string, Pos>;
+  /** Overrides the setup d20 roll for the number of barriers. */
+  barrierCount?: number;
+  /** Accept physical d20 results via the `roll` field of Action commands. */
+  manualDice?: boolean;
+}
+
+export type CharacterSelectionMode = 'randomDraft' | 'playerSelection';
+export type CharacterPool = 'coreOnly' | 'mixed';
+
+export interface CharacterSelection {
+  mode: CharacterSelectionMode;
+  pool: CharacterPool;
+  count: number;
+}
+
+export type CharacterStatus = 'ready' | 'exhausted' | 'eliminated';
+
+export interface CharacterState {
+  id: string;
+  pos: Pos | null;
+  status: CharacterStatus;
+  enhancedMovementUsed: boolean;
+}
+
+export interface Barrier {
+  seg: SegmentKey;
+  /** Present for the single temporary barrier (Sentinel's Protect). */
+  temporary?: { creatorId: string; player: number };
+}
+
+export interface Stack {
+  pos: Pos;
+  /** Face-up stack; the last element is the top card. */
+  cards: Card[];
+}
+
+export interface PlayerState {
+  name: string;
+  score: number;
+  claimed: Card[];
+}
+
+export type Choice = 'action' | 'dash' | 'shortRest' | 'none';
+
+/** State that a natural 1 rolls back to (Rulebook §Ability Checks). */
+export interface Snapshot {
+  characters: Record<string, CharacterState>;
+  stacks: Stack[];
+  barriers: Barrier[];
+  players: PlayerState[];
+  discard: Card[];
+  restoreExclusions: string[];
+  endWindow: EndWindow | null;
+}
+
+export interface Activation {
+  characterId: string;
+  startPos: Pos;
+  /** First log index after the activation event, used to identify effects reversed by a natural 1. */
+  logStartIndex: number;
+  /** Whether the ordinary Move was taken or consumed by a rule or Action. */
+  moved: boolean;
+  choice: Choice | null;
+  /** Natural 20: stays ready and earns a bonus normal movement. */
+  critical: boolean;
+  bonusMovePending: boolean;
+  /** Whether the critical bonus has been offered or forfeited after pending effects resolve. */
+  bonusMoveEvaluated: boolean;
+  snapshot: Snapshot;
+}
+
+interface TradeContext {
+  merchantId: string;
+  stackPos: Pos;
+}
+
+export type PendingTrade = TradeContext &
+  (
+    | { step: 'reveal' }
+    /** Revealed cards, top first; they remain on the stack until the selection is complete. */
+    | { step: 'select'; cards: Card[] }
+  );
+
+export interface EndWindow {
+  /** Turns left in the full round after the eliminating activation. */
+  turnsRemaining: number;
+  /** False until the activation that triggered the window has finished its turn. */
+  started: boolean;
+}
+
+export type Phase =
+  | 'selectCharacters'
+  | 'placeCharacters'
+  | 'placeBarriers'
+  | 'turn'
+  | 'activation'
+  | 'trade'
+  | 'restore'
+  | 'gameOver';
+
+/**
+ * `deadlock` (confirmed ruling 29): a full round passed in which no ready character could move or
+ * take a legal Action and nothing could be restored; scored normally.
+ */
+export type EndReason = 'noCards' | 'noCharacters' | 'lastCharacter' | 'deadlock';
+
+export interface GameResult {
+  reason: EndReason;
+  /** Indices of winning players; more than one means a shared victory. */
+  winners: number[];
+}
+
+export interface LogEntry {
+  turn: number;
+  player: number;
+  type: string;
+  text: string;
+  data?: Record<string, unknown>;
+}
+
+export interface GameState {
+  rulebook: typeof RULEBOOK;
+  engineVersion: string;
+  playtestRuleset: typeof PLAYTEST_RULESET;
+  config: GameConfig;
+  rng: number;
+  phase: Phase;
+  players: PlayerState[];
+  currentPlayer: number;
+  /** 1-based turn counter; 0 during setup. */
+  turn: number;
+  /** Player who acts next during setup placement. */
+  setupPlayer: number;
+  /** Player who acts next during Player Selection. */
+  selectionPlayer: number;
+  /** Player who started barrier placement; takes the first turn (confirmed ruling 24). */
+  firstPlayer: number;
+  /** Consecutive turns skipped with nothing to restore; drives the deadlock safeguard. */
+  idleTurns: number;
+  characterOrder: string[];
+  characters: Record<string, CharacterState>;
+  stacks: Stack[];
+  deck: Card[];
+  discard: Card[];
+  barriers: Barrier[];
+  /** Setup-roll count; Reshape may exceed it, up to 20 permanent barriers. */
+  barrierCap: number;
+  barriersToPlace: number;
+  /** Characters returned exhausted by Undeath cannot be restored in that activation. */
+  restoreExclusions: string[];
+  activation: Activation | null;
+  pendingTrade: PendingTrade | null;
+  /** Character activated this turn, which may not be restored in stage 4. */
+  lastActivated: string | null;
+  /** Last stack emptied by movement while the Action is still pending (Rulebook §Game End). */
+  provisionalEnd: boolean;
+  endWindow: EndWindow | null;
+  result: GameResult | null;
+  log: LogEntry[];
+}
+
+export type ActionTarget = Record<string, unknown>;
+
+export type Command =
+  | { type: 'selectCharacter'; characterId: string }
+  | { type: 'placeCharacter'; characterId: string; pos: Pos }
+  | { type: 'placeBarrier'; seg: SegmentKey }
+  | { type: 'activate'; characterId: string }
+  | { type: 'move'; to: Pos }
+  | { type: 'dash'; to: Pos | null }
+  | { type: 'shortRest' }
+  | { type: 'noAction' }
+  | { type: 'action'; target: ActionTarget; roll?: number }
+  | { type: 'merchantReveal'; count: number }
+  /** returnOrder lists the unkept revealed-card indexes from top to bottom. */
+  | { type: 'merchantTrade'; keepIndex: number; returnOrder: number[] }
+  | { type: 'bonusMove'; to: Pos | null }
+  | { type: 'endActivation' }
+  | { type: 'restore'; characterId: string }
+  | { type: 'skipRestore' };
+
+/** Reproducible bot provenance stored beside the legal engine command it selected. */
+export interface BotDecisionRecord {
+  type: 'botDecision';
+  strategy: BotStrategy;
+  rationale: string;
+  command: Command;
+}
+
+export type HistoryCommand = Command | BotDecisionRecord;

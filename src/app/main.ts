@@ -1,0 +1,1679 @@
+import {
+  ALL_CHARACTERS,
+  ALL_SEGMENTS,
+  ACTION_REFERENCE,
+  BOT_STRATEGIES,
+  CORE_CHARACTERS,
+  DEFAULT_STACK_POSITIONS,
+  decisionPlayerIndex,
+  ENGINE_VERSION,
+  PASSIVE_REFERENCE,
+  PLAYTEST_RULESET,
+  RULEBOOK,
+  legalCommands,
+  seatForPlayer,
+  segEnds,
+  xy,
+  type BotStrategy,
+  type Card,
+  type Command,
+  type GameConfig,
+  type GameState,
+  type Pos,
+  type PlayerSeat,
+} from '../engine';
+import { cardView } from './card-view';
+import { characterTokenArt } from './token-art';
+import {
+  applyCommand,
+  stepBot,
+  startSession,
+  type GameSession,
+} from './session';
+import './styles.css';
+
+type BoardCommandType = 'move' | 'dash' | 'bonusMove';
+type BoardMode = BoardCommandType | 'action';
+type ActionCommand = Extract<Command, { type: 'action' }>;
+type BoardSelection =
+  | { kind: 'command'; command: Command; label: string; style: 'placement' | 'movement' | 'target' }
+  | { kind: 'action-character'; characterId: string; label: string; style: 'target' }
+  | { kind: 'copy-character'; characterId: string; label: string; style: 'target' };
+
+const BOARD_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"], #board-instruction';
+const STACK_NAMES = ['Crown', 'Dragon', 'Tree'];
+const CHARACTER_ABBREVIATIONS: Record<string, string> = {
+  warrior: 'Wr',
+  druid: 'Dr',
+  bard: 'Ba',
+  cleric: 'Cl',
+  rogue: 'Ro',
+  ranger: 'Ra',
+  sorcerer: 'So',
+  merchant: 'Me',
+  sentinel: 'Se',
+  assassin: 'As',
+  paladin: 'Pa',
+  warlock: 'Wl',
+  necromancer: 'Ne',
+  shapeshifter: 'Sh',
+  monk: 'Mo',
+};
+
+const app = document.querySelector<HTMLElement>('#app');
+if (!app) throw new Error('The application root is missing.');
+
+let session: GameSession | null = null;
+let commandIds = new Map<number, Command>();
+let nextCommandId = 0;
+let commandsForRender: Command[] = [];
+let selectedPlacementCharacterId = '';
+let selectedBoardMode: BoardMode = 'move';
+let selectedActionCharacterId: string | null = null;
+let selectedCopyCharacterId: string | null = null;
+let inspectedCharacterId: string | null = null;
+let manualRollValue = '10';
+let boardPositionsForRender = new Map<Pos, BoardSelection>();
+let boardSegmentsForRender = new Map<string, Extract<BoardSelection, { kind: 'command' }>>();
+let feedback: { kind: 'status' | 'error'; text: string } | null = null;
+let autoplayBots = false;
+let botSpeedMs = 400;
+let botTimer: number | null = null;
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function coordinateLabel(position: Pos): string {
+  const [x, y] = xy(position);
+  return `${String.fromCharCode(65 + x)}${y + 1}`;
+}
+
+function segmentLabel(segment: string): string {
+  const [a, b] = segEnds(segment);
+  return `${coordinateLabel(a)}–${coordinateLabel(b)}`;
+}
+
+function segmentPoint(segment: string, fraction: number): [number, number] {
+  const [a, b] = segEnds(segment);
+  const [ax, ay] = xy(a);
+  const [bx, by] = xy(b);
+  return [50 + (ax + (bx - ax) * fraction) * 100, 50 + (ay + (by - ay) * fraction) * 100];
+}
+
+function characterName(state: GameState, id: string): string {
+  return state.config.characters.find((character) => character.id === id)?.name ?? id;
+}
+
+function actionDisplayName(id: string): string {
+  return ACTION_REFERENCE[id]?.name ?? id;
+}
+
+function renderCardFace(card: Card): string {
+  const view = cardView(card);
+  return `<span class="playing-card card-${view.color}" role="img" aria-label="${escapeHtml(view.accessible)}">
+    <span class="playing-card-rank">${escapeHtml(view.rank)}</span>
+    <span class="playing-card-suit" aria-hidden="true">${view.symbol}</span>
+    <span class="playing-card-points">${view.points} pt</span>
+  </span>`;
+}
+
+function playerName(state: GameState, index: number): string {
+  return state.players[index]?.name ?? `Player ${index + 1}`;
+}
+
+function botStrategyName(strategy: BotStrategy): string {
+  switch (strategy) {
+    case 'hybrid':
+      return 'Hybrid';
+    case 'pointFocused':
+      return 'Point-focused';
+    case 'obstructionFocused':
+      return 'Obstruction-focused';
+  }
+}
+
+function playerLabel(state: GameState, index: number): string {
+  const seat = seatForPlayer(state.config, index);
+  return seat.controller === 'bot'
+    ? `${playerName(state, index)} (${botStrategyName(seat.strategy)} bot)`
+    : `${playerName(state, index)} (human)`;
+}
+
+function isBotStrategy(value: string): value is BotStrategy {
+  return (BOT_STRATEGIES as readonly string[]).includes(value);
+}
+
+function hasBotSeats(config: GameConfig): boolean {
+  return config.seats?.some((seat) => seat.controller === 'bot') ?? false;
+}
+
+function registerCommand(command: Command): number {
+  const id = nextCommandId++;
+  commandIds.set(id, command);
+  return id;
+}
+
+function commandButton(command: Command, label: string, extraClass = ''): string {
+  const id = registerCommand(command);
+  return `<button type="button" class="command-button ${extraClass}" data-command-index="${id}">${escapeHtml(label)}</button>`;
+}
+
+function actionCommandLabel(state: GameState, command: Extract<Command, { type: 'action' }>): string {
+  const actorId = state.activation?.characterId ?? '';
+  const actionId = state.config.characters.find((character) => character.id === actorId)?.action ?? '';
+  const actionName = actionId ? actionDisplayName(actionId) : 'Action';
+  const target = command.target;
+  const copiedTarget =
+    actionId === 'shift' &&
+    typeof target.copiedTarget === 'object' &&
+    target.copiedTarget !== null &&
+    !Array.isArray(target.copiedTarget)
+      ? (target.copiedTarget as Record<string, unknown>)
+      : target;
+  const targetId = typeof copiedTarget.characterId === 'string' ? copiedTarget.characterId : null;
+  const destination = typeof copiedTarget.to === 'number' ? coordinateLabel(copiedTarget.to) : null;
+  const stack = typeof copiedTarget.stackPos === 'number' ? coordinateLabel(copiedTarget.stackPos) : null;
+  const segment = typeof copiedTarget.seg === 'string' ? segmentLabel(copiedTarget.seg) : null;
+
+  switch (actionId) {
+    case 'attack':
+      return `${actionName}: ${characterName(state, targetId ?? 'character')}`;
+    case 'reshape':
+      return `${target.operation === 'place' ? 'Place' : 'Remove'} barrier ${segment ?? ''}`.trim();
+    case 'inspire':
+      return `Inspire ${characterName(state, targetId ?? 'character')} to ${destination ?? ''}`.trim();
+    case 'revive':
+      return `Revive ${characterName(state, targetId ?? 'character')} at ${destination ?? ''}`.trim();
+    case 'deceive':
+      return `Deceive stack at ${stack ?? ''}`.trim();
+    case 'teleport':
+      return `Teleport: swap with ${characterName(state, targetId ?? 'character')} only`;
+    case 'protect':
+      return `Protect: temporary barrier ${segment ?? ''}`.trim();
+    case 'kill':
+      return `Kill: ${characterName(state, targetId ?? 'character')}`;
+    case 'destroy':
+      return `Destroy: discard top card at ${stack ?? ''}`.trim();
+    case 'undeath':
+      return `Undeath: return ${characterName(state, targetId ?? 'character')} to ${destination ?? ''}`.trim();
+    case 'shift': {
+      const sourceId = typeof target.copyCharacterId === 'string' ? target.copyCharacterId : 'character';
+      const sourceAction = state.config.characters.find((character) => character.id === sourceId)?.action;
+      const copiedName = sourceAction ? actionDisplayName(sourceAction) : 'Action';
+      let detail = '';
+      if (targetId) detail = destination ? `${characterName(state, targetId)} to ${destination}` : characterName(state, targetId);
+      else if (destination) detail = `to ${destination}`;
+      else if (stack) detail = `at ${stack}`;
+      else if (segment) detail = `barrier ${segment}`;
+      return `Shift: copy ${characterName(state, sourceId)}’s ${copiedName}${detail ? ` — ${detail}` : ''}`;
+    }
+    default: {
+      const details = Object.entries(copiedTarget)
+        .map(([key, value]) => `${key}: ${String(value)}`)
+        .join(', ');
+      return details ? `${actionName} (${details})` : actionName;
+    }
+  }
+}
+
+function commandLabel(state: GameState, command: Command): string {
+  switch (command.type) {
+    case 'selectCharacter':
+      return `Select ${characterName(state, command.characterId)} for the shared pool`;
+    case 'placeCharacter':
+      return `Place ${characterName(state, command.characterId)} at ${coordinateLabel(command.pos)}`;
+    case 'placeBarrier':
+      return `Place barrier ${segmentLabel(command.seg)}`;
+    case 'activate':
+      return `Activate ${characterName(state, command.characterId)}`;
+    case 'move':
+      return `Move to ${coordinateLabel(command.to)}`;
+    case 'dash':
+      return command.to === null ? 'Forfeit Dash' : `Dash to ${coordinateLabel(command.to)}`;
+    case 'shortRest':
+      return 'Short Rest';
+    case 'noAction':
+      return 'Take no Action';
+    case 'action':
+      return actionCommandLabel(state, command);
+    case 'merchantReveal':
+      return `Reveal top ${command.count} ${command.count === 1 ? 'card' : 'cards'}`;
+    case 'merchantTrade': {
+      const cards = state.pendingTrade?.step === 'select' ? state.pendingTrade.cards : [];
+      const kept = cards[command.keepIndex];
+      const returned = command.returnOrder.map((index) => cards[index]).filter((card) => card !== undefined);
+      if (!kept) return 'Complete Merchant Trade';
+      const keptView = cardView(kept);
+      const order = returned.length ? `; return ${returned.map((card) => cardView(card).label).join(', ')} top-to-bottom` : '';
+      return `Keep ${keptView.label} (${keptView.points} points)${order}`;
+    }
+    case 'bonusMove':
+      return command.to === null ? 'Decline bonus move' : `Bonus move to ${coordinateLabel(command.to)}`;
+    case 'endActivation':
+      return 'End activation';
+    case 'restore':
+      return `Restore ${characterName(state, command.characterId)}`;
+    case 'skipRestore':
+      return 'Skip Restore';
+  }
+}
+
+function boardModes(commands: Command[]): BoardMode[] {
+  const order: BoardMode[] = ['move', 'action', 'dash', 'bonusMove'];
+  return order.filter((type) =>
+    commands.some(
+      (command) =>
+        (type === 'action' && command.type === 'action') ||
+        (command.type === type && 'to' in command && command.to !== null),
+    ),
+  );
+}
+
+function actionName(state: GameState): string {
+  const actorId = state.activation?.characterId;
+  const actionId = state.config.characters.find((character) => character.id === actorId)?.action;
+  return actionId ? actionDisplayName(actionId) : 'Action';
+}
+
+function boardModeControls(state: GameState, commands: Command[]): string {
+  const modes = boardModes(commands);
+  if (modes.length === 0) return '';
+  const labels: Record<BoardMode, string> = {
+    move: 'Move',
+    dash: 'Dash',
+    bonusMove: 'Bonus move',
+    action: actionName(state),
+  };
+  return `<div class="board-mode-controls" role="group" aria-label="Choose a board action">
+    ${modes
+      .map(
+        (mode) =>
+          `<button type="button" class="mode-button ${mode === selectedBoardMode ? 'is-selected' : ''}" data-board-mode="${mode}" aria-pressed="${mode === selectedBoardMode}">${labels[mode]}</button>`,
+      )
+      .join('')}
+  </div>`;
+}
+
+function actionCommands(commands: Command[]): ActionCommand[] {
+  return commands.filter((command): command is ActionCommand => command.type === 'action');
+}
+
+function prepareBoardSelections(state: GameState, commands: Command[]): void {
+  boardPositionsForRender = new Map();
+  boardSegmentsForRender = new Map();
+
+  if (state.phase === 'placeCharacters') {
+    const ids = commands.flatMap((command) => (command.type === 'placeCharacter' ? [command.characterId] : []));
+    if (!ids.includes(selectedPlacementCharacterId)) selectedPlacementCharacterId = ids[0] ?? '';
+    for (const command of commands) {
+      if (command.type === 'placeCharacter' && command.characterId === selectedPlacementCharacterId) {
+        boardPositionsForRender.set(command.pos, {
+          kind: 'command', command, label: commandLabel(state, command), style: 'placement',
+        });
+      }
+    }
+    return;
+  }
+
+  if (state.phase === 'placeBarriers') {
+    for (const command of commands) {
+      if (command.type === 'placeBarrier') {
+        boardSegmentsForRender.set(command.seg, {
+          kind: 'command', command, label: commandLabel(state, command), style: 'placement',
+        });
+      }
+    }
+    return;
+  }
+
+  if (state.phase === 'turn' || state.phase === 'restore') {
+    for (const command of commands) {
+      if (command.type !== 'activate' && command.type !== 'restore') continue;
+      const position = state.characters[command.characterId]?.pos;
+      if (position === null || position === undefined) continue;
+      boardPositionsForRender.set(position, {
+        kind: 'command',
+        command,
+        label: `${commandLabel(state, command)} at ${coordinateLabel(position)}`,
+        style: 'target',
+      });
+    }
+    return;
+  }
+
+  if (state.phase !== 'activation') return;
+  const modes = boardModes(commands);
+  if (!modes.includes(selectedBoardMode)) {
+    selectedBoardMode = modes[0] ?? 'move';
+    selectedActionCharacterId = null;
+  }
+  if (selectedBoardMode !== 'action') {
+    for (const command of commands) {
+      if (command.type === selectedBoardMode && 'to' in command && command.to !== null) {
+        boardPositionsForRender.set(command.to, {
+          kind: 'command', command, label: commandLabel(state, command), style: 'movement',
+        });
+      }
+    }
+    return;
+  }
+
+  const actions = actionCommands(commands);
+  const copyIds = [
+    ...new Set(
+      actions.flatMap((command) =>
+        typeof command.target.copyCharacterId === 'string' ? [command.target.copyCharacterId] : [],
+      ),
+    ),
+  ];
+  if (copyIds.length > 0) {
+    if (selectedCopyCharacterId && !copyIds.includes(selectedCopyCharacterId)) selectedCopyCharacterId = null;
+    if (selectedCopyCharacterId === null) {
+      for (const id of copyIds) {
+        const position = state.characters[id]?.pos;
+        if (position === null || position === undefined) continue;
+        boardPositionsForRender.set(position, {
+          kind: 'copy-character',
+          characterId: id,
+          label: `Choose ${characterName(state, id)} to copy for Shift`,
+          style: 'target',
+        });
+      }
+      return;
+    }
+    for (const command of actions) {
+      if (command.target.copyCharacterId !== selectedCopyCharacterId) continue;
+      const rawTarget = command.target.copiedTarget;
+      if (typeof rawTarget !== 'object' || rawTarget === null || Array.isArray(rawTarget)) continue;
+      const copiedTarget = rawTarget as Record<string, unknown>;
+      if (typeof copiedTarget.to === 'number') {
+        boardPositionsForRender.set(copiedTarget.to, {
+          kind: 'command',
+          command,
+          label: commandLabel(state, command),
+          style: 'target',
+        });
+      } else if (typeof copiedTarget.seg === 'string') {
+        boardSegmentsForRender.set(copiedTarget.seg, {
+          kind: 'command',
+          command,
+          label: commandLabel(state, command),
+          style: 'target',
+        });
+      } else if (typeof copiedTarget.stackPos === 'number') {
+        boardPositionsForRender.set(copiedTarget.stackPos, {
+          kind: 'command',
+          command,
+          label: commandLabel(state, command),
+          style: 'target',
+        });
+      } else if (typeof copiedTarget.characterId === 'string') {
+        const position = state.characters[copiedTarget.characterId]?.pos;
+        if (position === null || position === undefined) continue;
+        boardPositionsForRender.set(position, {
+          kind: 'command',
+          command,
+          label: commandLabel(state, command),
+          style: 'target',
+        });
+      }
+    }
+    return;
+  }
+  selectedCopyCharacterId = null;
+  if (
+    selectedActionCharacterId &&
+    !actions.some((command) => command.target.characterId === selectedActionCharacterId)
+  ) {
+    selectedActionCharacterId = null;
+  }
+  const byCharacter = new Map<string, ActionCommand[]>();
+  for (const command of actions) {
+    const target = command.target;
+    if (typeof target.characterId === 'string') {
+      const choices = byCharacter.get(target.characterId) ?? [];
+      choices.push(command);
+      byCharacter.set(target.characterId, choices);
+    } else if (selectedActionCharacterId === null && typeof target.seg === 'string') {
+      boardSegmentsForRender.set(target.seg, {
+        kind: 'command', command, label: commandLabel(state, command), style: 'target',
+      });
+    } else if (selectedActionCharacterId === null && typeof target.stackPos === 'number') {
+      boardPositionsForRender.set(target.stackPos, {
+        kind: 'command', command, label: commandLabel(state, command), style: 'target',
+      });
+    } else if (selectedActionCharacterId === null && typeof target.to === 'number') {
+      boardPositionsForRender.set(target.to, {
+        kind: 'command', command, label: commandLabel(state, command), style: 'target',
+      });
+    }
+  }
+
+  if (selectedActionCharacterId !== null) {
+    for (const command of byCharacter.get(selectedActionCharacterId) ?? []) {
+      if (typeof command.target.to === 'number') {
+        boardPositionsForRender.set(command.target.to, {
+          kind: 'command', command, label: commandLabel(state, command), style: 'target',
+        });
+      }
+    }
+    return;
+  }
+
+  for (const [id, choices] of byCharacter) {
+    const position = state.characters[id]?.pos;
+    if (position === null || position === undefined) continue;
+    if (choices.some((command) => typeof command.target.to === 'number')) {
+      boardPositionsForRender.set(position, {
+        kind: 'action-character',
+        characterId: id,
+        label: `${actionName(state)}: select ${characterName(state, id)} at ${coordinateLabel(position)}`,
+        style: 'target',
+      });
+    } else if (choices.length === 1) {
+      const command = choices[0]!;
+      boardPositionsForRender.set(position, {
+        kind: 'command', command, label: commandLabel(state, command), style: 'target',
+      });
+    }
+  }
+}
+
+function renderBoard(state: GameState): string {
+  const stacksByPosition = new Map(state.stacks.map((stack, index) => [stack.pos, { stack, index }]));
+  const barriersBySegment = new Map(state.barriers.map((barrier) => [barrier.seg, barrier]));
+  const firstPosition = boardPositionsForRender.keys().next().value;
+  const firstSegment = boardPositionsForRender.size === 0 ? boardSegmentsForRender.keys().next().value : undefined;
+  const firstInspection =
+    boardPositionsForRender.size === 0 && boardSegmentsForRender.size === 0
+      ? state.characterOrder.find((id) => {
+          const character = state.characters[id];
+          return character !== undefined && character.pos !== null;
+        })
+      : undefined;
+  const gridLines = ALL_SEGMENTS.map((segment) => {
+    const [a, b] = segEnds(segment);
+    const [ax, ay] = xy(a);
+    const [bx, by] = xy(b);
+    return `<line class="board-edge" x1="${50 + ax * 100}" y1="${50 + ay * 100}" x2="${50 + bx * 100}" y2="${50 + by * 100}" />`;
+  }).join('');
+  const barrierLines = [...barriersBySegment.entries()]
+    .map(([segment, barrier]) => {
+      const [x1, y1] = segmentPoint(segment, 1 / 6);
+      const [x2, y2] = segmentPoint(segment, 5 / 6);
+      const kind = barrier.temporary ? 'temporary' : 'permanent';
+      return `<line class="barrier-line ${kind}" data-seg="${escapeHtml(segment)}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" aria-label="${kind} barrier ${escapeHtml(segmentLabel(segment))}" />`;
+    })
+    .join('');
+  const segmentTargets = [...boardSegmentsForRender.entries()]
+    .map(([segment, selection]) => {
+      const [x1, y1] = segmentPoint(segment, 1 / 6);
+      const [x2, y2] = segmentPoint(segment, 5 / 6);
+      const [hitX1, hitY1] = segmentPoint(segment, 1 / 3);
+      const [hitX2, hitY2] = segmentPoint(segment, 2 / 3);
+      return `<g class="segment-target segment-choice-${selection.style}" data-board-seg="${escapeHtml(segment)}" role="button" tabindex="${segment === firstSegment ? 0 : -1}" aria-label="${escapeHtml(selection.label)}">
+        <title>${escapeHtml(selection.label)}</title>
+        <line class="segment-marker" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />
+        <circle class="segment-hit-area" cx="${hitX1}" cy="${hitY1}" r="16" />
+        <circle class="segment-hit-area" cx="${hitX2}" cy="${hitY2}" r="16" />
+      </g>`;
+    })
+    .join('');
+
+  const coordinateLabels = Array.from({ length: 9 }, (_, i) => {
+    const offset = 50 + i * 100;
+    return `<text class="coordinate-label" x="${offset}" y="24">${String.fromCharCode(65 + i)}</text><text class="coordinate-label" x="22" y="${offset + 5}">${i + 1}</text>`;
+  }).join('');
+  const nodeDots = Array.from({ length: 81 }, (_, position) => {
+    const x = 50 + (position % 9) * 100;
+    const y = 50 + Math.floor(position / 9) * 100;
+    return `<circle class="node-dot" cx="${x}" cy="${y}" r="4" />`;
+  }).join('');
+  const nodes = Array.from({ length: 81 }, (_, position) => {
+    const x = 50 + (position % 9) * 100;
+    const y = 50 + Math.floor(position / 9) * 100;
+    const selection = boardPositionsForRender.get(position);
+    if (!selection) return '';
+    return `<g class="board-node interactive-node" data-board-pos="${position}" role="button" tabindex="${position === firstPosition ? 0 : -1}" aria-label="${escapeHtml(selection.label)}">
+      <circle class="board-hit-area" cx="${x}" cy="${y}" r="35" />
+      <circle class="destination-marker ${selection.style}-marker" cx="${x}" cy="${y}" r="${selection.style === 'target' ? 31 : 23}" />
+    </g>`;
+  }).join('');
+
+  const stackMarkers = [...stacksByPosition.entries()]
+    .map(([position, { stack, index }]) => {
+      const x = 50 + (position % 9) * 100;
+      const y = 50 + Math.floor(position / 9) * 100;
+      const name = STACK_NAMES[index] ?? `Stack ${index + 1}`;
+      const count = stack.cards.length;
+      const top = stack.cards.at(-1);
+      const view = top ? cardView(top) : null;
+      const description = `${name} stack at ${coordinateLabel(position)}, ${count} ${count === 1 ? 'card' : 'cards'}${view ? `; top ${view.accessible}` : ''}`;
+      const face = view
+        ? `<g class="stack-card card-${view.color}" data-stack-pos="${position}" role="img" aria-label="${escapeHtml(`${name} top: ${view.accessible}`)}">
+            <rect class="stack-card-frame" x="${x + 30}" y="${y - 62}" width="46" height="60" rx="5" />
+            <text class="stack-card-rank" x="${x + 35}" y="${y - 43}">${escapeHtml(view.rank)}</text>
+            <text class="stack-card-suit" x="${x + 53}" y="${y - 23}">${view.symbol}</text>
+            <text class="stack-card-points" x="${x + 53}" y="${y - 7}">${view.points} pt</text>
+          </g>`
+        : '';
+      return `<g class="stack-marker" aria-label="${escapeHtml(description)}">
+        <circle class="stack-ring" cx="${x}" cy="${y}" r="29" />
+        <text class="stack-initial" x="${x}" y="${y + 5}">${name.slice(0, 1)}</text>
+        <circle class="stack-count-dot" cx="${x - 25}" cy="${y - 25}" r="12" />
+        <text class="stack-count" x="${x - 25}" y="${y - 21}">${count}</text>
+        ${face}
+      </g>`;
+    })
+    .join('');
+
+  const characterMarkers = state.characterOrder
+    .map((id) => {
+      const character = state.characters[id]!;
+      if (character.pos === null) return '';
+      const x = 50 + (character.pos % 9) * 100;
+      const y = 50 + Math.floor(character.pos / 9) * 100;
+      const name = characterName(state, id);
+      const status = character.status;
+      const statusMark = status === 'ready' ? 'R' : status === 'exhausted' ? 'E' : '×';
+      const label = `View ${name} details, ${status}, at ${coordinateLabel(character.pos)}`;
+      const art = characterTokenArt(name, status);
+      const tokenArtwork = art
+        ? `<circle class="character-token-backdrop" cx="${x}" cy="${y}" r="22" fill="${art.fill}" stroke="${art.edge}" stroke-width="2" />
+          <svg class="character-token-art" x="${x - 22}" y="${y - 22}" width="44" height="44" viewBox="${art.viewBox}" aria-hidden="true">
+            <image href="${escapeHtml(art.href)}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" filter="url(#${art.filterId})" />
+          </svg>`
+        : `<circle class="character-disc" cx="${x}" cy="${y}" r="22" />
+          <text class="character-abbreviation" x="${x}" y="${y + 5}">${escapeHtml(CHARACTER_ABBREVIATIONS[id] ?? name.slice(0, 2))}</text>`;
+      return `<g class="character-token-wrapper token-${escapeHtml(id)} status-${status} ${inspectedCharacterId === id ? 'is-inspected' : ''}">
+        ${tokenArtwork}
+        <circle class="status-dot" cx="${x + 17}" cy="${y - 17}" r="9" />
+        <text class="status-mark" x="${x + 17}" y="${y - 14}">${statusMark}</text>
+        <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22" />
+      </g>`;
+    })
+    .join('');
+
+  return `<svg class="board-svg" viewBox="0 0 900 900" role="group" aria-label="Crossroads 9 by 9 game board. Use arrow keys to browse legal choices.">
+    <defs>
+      <filter id="token-art-core" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="-0.71 0 0 0 0.953 -0.698 0 0 0 0.851 -0.569 0 0 0 0.659 0 0 0 1 0" />
+      </filter>
+      <filter id="token-art-advanced" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="-0.631 0 0 0 0.898 -0.62 0 0 0 0.867 -0.604 0 0 0 0.816 0 0 0 1 0" />
+      </filter>
+      <filter id="token-art-exhausted" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="0.067 0 0 0 0.318 0.059 0 0 0 0.294 0.047 0 0 0 0.251 0 0 0 1 0" />
+      </filter>
+    </defs>
+    <title>Crossroads game board. Coordinates run from A1 to I9.</title>
+    <rect class="board-background" x="20" y="20" width="860" height="860" rx="18" />
+    ${coordinateLabels}
+    <g class="edge-layer">${gridLines}</g>
+    <g class="node-dot-layer" aria-hidden="true">${nodeDots}</g>
+    <g class="barrier-layer">${barrierLines}</g>
+    <g class="stack-layer">${stackMarkers}</g>
+    <g class="character-layer">${characterMarkers}</g>
+    <g class="node-layer">${nodes}</g>
+    <g class="segment-target-layer">${segmentTargets}</g>
+  </svg>`;
+}
+
+function promptFor(state: GameState): { title: string; detail: string } {
+  switch (state.phase) {
+    case 'selectCharacters': {
+      const selection = state.config.characterSelection;
+      return {
+        title: `${playerLabel(state, state.selectionPlayer)}: select a character`,
+        detail: `${state.characterOrder.length} of ${selection?.count ?? 0} characters selected. Choose one of the engine-approved options for the shared pool.`,
+      };
+    }
+    case 'placeCharacters':
+      return {
+        title: `${playerLabel(state, state.setupPlayer)}: place the characters`,
+        detail: 'Choose a character, then select a highlighted perimeter intersection. Legal locations come from the engine.',
+      };
+    case 'placeBarriers':
+      return {
+        title: `${playerLabel(state, state.setupPlayer)}: place a barrier`,
+        detail: `${state.barriersToPlace} setup ${state.barriersToPlace === 1 ? 'barrier remains' : 'barriers remain'}; choose a highlighted segment.`,
+      };
+    case 'turn':
+      return {
+        title: `${playerLabel(state, state.currentPlayer)}: choose a ready character`,
+        detail: `Turn ${state.turn}. The shared characters and their current status are shown beside the board.`,
+      };
+    case 'activation': {
+      const characterId = state.activation?.characterId ?? '';
+      const name = characterName(state, characterId);
+      const detail =
+        state.activation?.bonusMovePending
+          ? 'Resolve the natural-20 bonus movement, or forfeit it.'
+          : state.activation?.choice === null
+            ? 'Move and choose an Action, Dash, Short Rest or no Action in either order. The engine lists every legal choice.'
+            : 'Complete any remaining legal move, then end the activation.';
+      return { title: `${playerLabel(state, state.currentPlayer)}: ${name} is active`, detail };
+    }
+    case 'trade': {
+      const merchantId = state.pendingTrade?.merchantId ?? 'merchant';
+      const detail =
+        state.pendingTrade?.step === 'select'
+          ? 'Choose the card to keep and the top-to-bottom order for returned cards.'
+          : 'Choose how many top cards to reveal for Merchant Trade.';
+      return { title: `${playerLabel(state, state.currentPlayer)}: Merchant Trade`, detail };
+    }
+    case 'restore':
+      return {
+        title: `${playerLabel(state, state.currentPlayer)}: restore a character`,
+        detail: 'Choose one eligible exhausted character or skip Restore.',
+      };
+    case 'gameOver':
+      return { title: 'Game over', detail: 'Final scores and the result are shown below.' };
+  }
+}
+
+function renderSetup(): string {
+  const playerInputs = Array.from({ length: 6 }, (_, index) => {
+    const number = index + 1;
+    const disabled = number > 2 ? 'disabled' : '';
+    return `<div class="player-seat-config" data-player-seat="${number}">
+      <label class="player-name-field" for="player-${number}">
+        <span>Player ${number}</span>
+        <input id="player-${number}" name="player-${number}" type="text" maxlength="32" value="Player ${number}" ${disabled} />
+      </label>
+      <label class="seat-field" for="player-${number}-control">
+        <span>Seat ${number} controller</span>
+        <select id="player-${number}-control" name="player-${number}-control" ${disabled}>
+          <option value="human" selected>Human</option>
+          <option value="bot">Bot</option>
+        </select>
+      </label>
+      <label class="seat-field bot-strategy-field" for="player-${number}-strategy" hidden>
+        <span>Seat ${number} bot strategy</span>
+        <select id="player-${number}-strategy" name="player-${number}-strategy" disabled>
+          <option value="hybrid" selected>Hybrid</option>
+          <option value="pointFocused">Point-focused</option>
+          <option value="obstructionFocused">Obstruction-focused</option>
+        </select>
+      </label>
+    </div>`;
+  }).join('');
+  const stackSites = DEFAULT_STACK_POSITIONS.map((position, index) => {
+    const name = STACK_NAMES[index] ?? `Stack ${index + 1}`;
+    return `<span class="stack-site"><strong>${escapeHtml(name)}</strong> ${coordinateLabel(position)}</span>`;
+  }).join('');
+
+  return `<main class="setup-page">
+    <section class="setup-card" aria-labelledby="setup-title">
+      <div class="eyebrow">Local hot-seat playtest</div>
+      <h2 id="setup-title">Set up a Crossroads game</h2>
+      <p class="setup-intro">Assign each seat as human or bot, and choose a strategy independently for every bot. Bots use only engine-approved commands and deterministic seeded choices.</p>
+      <form id="setup-form">
+        <div class="setup-grid">
+          <fieldset class="setup-section">
+            <legend>Players</legend>
+            <label class="field-label" for="player-count">Number of players</label>
+            <select id="player-count" name="playerCount">
+              ${[2, 3, 4, 5, 6].map((count) => `<option value="${count}" ${count === 2 ? 'selected' : ''}>${count}</option>`).join('')}
+            </select>
+            <div class="player-fields">${playerInputs}</div>
+            <p class="field-hint">Mixed games pause at human seats and resume bot play automatically.</p>
+          </fieldset>
+          <fieldset class="setup-section">
+            <legend>Game settings</legend>
+            <label class="field-label" for="stack-size">Cards per stack</label>
+            <input id="stack-size" name="stackSize" type="number" min="3" max="15" step="1" value="5" required />
+            <label class="field-label" for="seed">Seed</label>
+            <input id="seed" name="seed" type="number" min="0" step="1" value="42" required />
+            <label class="check-row" for="manual-dice">
+              <input id="manual-dice" name="manualDice" type="checkbox" />
+              <span>Enter physical d20 results manually</span>
+            </label>
+            <p class="field-hint">Otherwise checks use the reproducible seeded d20. Setup barriers are rolled by the engine.</p>
+          </fieldset>
+        </div>
+        <fieldset class="setup-section roster-section">
+          <legend>Character selection</legend>
+          <div class="setup-grid selection-grid">
+            <label class="selection-field" for="selection-mode">
+              <span class="field-label">Selection method</span>
+              <select id="selection-mode" name="selectionMode">
+                <option value="randomDraft" selected>Random Draft</option>
+                <option value="playerSelection">Player Selection</option>
+              </select>
+            </label>
+            <label class="selection-field" for="character-pool">
+              <span class="field-label">Character pool</span>
+              <select id="character-pool" name="characterPool">
+                <option value="coreOnly" selected>Core-only (10 characters)</option>
+                <option value="mixed">Mixed core and advanced (15 characters)</option>
+              </select>
+            </label>
+            <label class="selection-field" for="character-count">
+              <span class="field-label">Characters in the shared pool</span>
+              <input id="character-count" name="characterCount" type="number" min="6" max="10" step="1" value="8" required />
+            </label>
+          </div>
+          <p class="field-hint">Choose 6–10 characters from the core pool or 6–12 from the mixed pool. Random Draft uses the game seed; Player Selection presents each legal pick as an engine command.</p>
+          <p class="field-hint">Core: ${CORE_CHARACTERS.map((character) => escapeHtml(character.name)).join(', ')}. Advanced: ${ALL_CHARACTERS.filter((character) => !CORE_CHARACTERS.some((core) => core.id === character.id)).map((character) => escapeHtml(character.name)).join(', ')}.</p>
+        </fieldset>
+        <div class="setup-summary">
+          <strong>Default stack sites</strong>
+          <div class="stack-sites">${stackSites}</div>
+        </div>
+        <button type="submit" class="primary-button">Begin game setup</button>
+      </form>
+    </section>
+  </main>`;
+}
+
+function renderCharacterPlacementControls(state: GameState, commands: Command[]): string {
+  const placements = commands.filter(
+    (command): command is Extract<Command, { type: 'placeCharacter' }> => command.type === 'placeCharacter',
+  );
+  const ids = [...new Set(placements.map((command) => command.characterId))];
+  const placed = state.characterOrder.filter((id) => state.characters[id]!.pos !== null).length;
+  const options = ids
+    .map(
+      (id) =>
+        `<button type="button" class="command-button ${id === selectedPlacementCharacterId ? 'is-selected' : ''}" data-placement-character="${escapeHtml(id)}" aria-pressed="${id === selectedPlacementCharacterId}">Choose ${escapeHtml(characterName(state, id))}</button>`,
+    )
+    .join('');
+  const legal = placements.filter((command) => command.characterId === selectedPlacementCharacterId);
+  return `<div class="control-stack">
+    <p class="progress-label">Characters placed: ${placed} / ${state.characterOrder.length}</p>
+    <div id="placement-options" class="command-list" role="group" aria-label="Character to place" tabindex="-1">${options}</div>
+    <p class="field-hint">${legal.length} legal perimeter locations are highlighted on the board.</p>
+    ${renderCommandDetails(state, legal, 'List legal placement locations')}
+  </div>`;
+}
+
+function renderSelectionControls(state: GameState, commands: Command[]): string {
+  const selection = state.config.characterSelection;
+  const legal = commands.filter(
+    (command): command is Extract<Command, { type: 'selectCharacter' }> => command.type === 'selectCharacter',
+  );
+  return `<div class="control-stack">
+    <p class="progress-label">Characters selected: ${state.characterOrder.length} / ${selection?.count ?? 0}</p>
+    <p class="field-hint">Players select in turn order. Choose only from the legal options supplied by the engine.</p>
+    <div class="command-list" role="group" aria-label="Available character selections">
+      ${legal.map((command) => commandButton(command, commandLabel(state, command))).join('')}
+    </div>
+  </div>`;
+}
+
+function renderCommandDetails(state: GameState, commands: Command[], summary: string): string {
+  if (commands.length === 0) return '';
+  return `<details class="command-details">
+    <summary>${escapeHtml(summary)}</summary>
+    <div class="command-list">${commands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
+  </details>`;
+}
+
+function renderBarrierControls(state: GameState, commands: Command[]): string {
+  const legal = commands.filter((command): command is Extract<Command, { type: 'placeBarrier' }> => command.type === 'placeBarrier');
+  if (legal.length === 0) {
+    return '<p class="empty-note">No legal barrier placements remain. The engine will advance when setup is complete.</p>';
+  }
+  return `<div class="control-stack">
+    <p class="progress-label">Barrier cap: ${state.barrierCap} · placed: ${state.barriers.length}</p>
+    <p class="field-hint">Choose a highlighted segment away from a crossing. Crossing diagonals are separate choices.</p>
+    ${renderCommandDetails(state, legal, 'List legal barrier segments')}
+  </div>`;
+}
+
+function renderActivationControls(state: GameState, commands: Command[]): string {
+  const moveCommands = commands.filter((command) => command.type === 'move');
+  const dashCommands = commands.filter((command) => command.type === 'dash' && command.to !== null);
+  const dashForfeit = commands.find((command) => command.type === 'dash' && command.to === null);
+  const bonusCommands = commands.filter((command) => command.type === 'bonusMove' && command.to !== null);
+  const bonusForfeit = commands.find((command) => command.type === 'bonusMove' && command.to === null);
+  const actions = actionCommands(commands);
+  const activeCharacterId = state.activation?.characterId ?? '';
+  const activeActionId = state.config.characters.find((character) => character.id === activeCharacterId)?.action;
+  const isShift = activeActionId === 'shift';
+  const copyIds = [
+    ...new Set(
+      actions.flatMap((command) =>
+        typeof command.target.copyCharacterId === 'string' ? [command.target.copyCharacterId] : [],
+      ),
+    ),
+  ];
+  const copyActions = isShift && selectedCopyCharacterId
+    ? actions.filter((command) => command.target.copyCharacterId === selectedCopyCharacterId)
+    : [];
+  const copyControls = isShift
+    ? selectedCopyCharacterId
+      ? `<div class="selected-action-target">
+          <p>Copying <strong>${escapeHtml(characterName(state, selectedCopyCharacterId))}</strong>’s Action.</p>
+          <button type="button" class="secondary-button" data-copy-character-clear>Choose another character</button>
+        </div>`
+      : `<p>Choose an in-play character whose Action Shift can copy:</p>
+          <div class="command-list">${copyIds
+            .map(
+              (id) =>
+                `<button type="button" class="command-button" data-copy-character="${escapeHtml(id)}">Choose ${escapeHtml(characterName(state, id))}</button>`,
+            )
+            .join('')}</div>`
+    : '';
+  const shortRest = commands.find((command) => command.type === 'shortRest');
+  const noAction = commands.find((command) => command.type === 'noAction');
+  const endActivation = commands.find((command) => command.type === 'endActivation');
+
+  const movementGroup = moveCommands.length
+    ? `<section class="choice-group">
+        <h4>Move <span class="optional-tag">optional</span></h4>
+        <p>Select Move above the board, then choose a highlighted destination.</p>
+        ${renderCommandDetails(state, moveCommands, 'List legal Move destinations')}
+      </section>`
+    : '';
+  const offBoardIds = [...new Set(actions.flatMap((command) => {
+    const id = command.target.characterId;
+    return typeof id === 'string' && state.characters[id]?.pos === null ? [id] : [];
+  }))];
+  const offBoardChoices = selectedBoardMode === 'action' && selectedActionCharacterId === null
+    ? offBoardIds.map((id) => `<button type="button" class="command-button" data-action-character="${escapeHtml(id)}">Choose ${escapeHtml(characterName(state, id))}</button>`).join('')
+    : '';
+  const withoutDestination = selectedActionCharacterId
+    ? actions.find(
+        (command) =>
+          command.target.characterId === selectedActionCharacterId && command.target.to === undefined,
+      )
+    : undefined;
+  const selectedTargetControls = selectedBoardMode === 'action' && selectedActionCharacterId
+    ? `<div class="selected-action-target">
+        <p>Target: <strong>${escapeHtml(characterName(state, selectedActionCharacterId))}</strong></p>
+        ${withoutDestination ? commandButton(withoutDestination, commandLabel(state, withoutDestination)) : ''}
+        <button type="button" class="secondary-button" data-ui-action="clear-action-target">Choose another target</button>
+      </div>`
+    : '';
+  const actionGroup = actions.length
+    ? `<section class="choice-group">
+        <h4>Action: ${escapeHtml(actionName(state))}</h4>
+        ${state.config.manualDice ? `<label class="field-label" for="manual-roll">Physical d20 result</label><input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" />` : '<p class="field-hint">The engine rolls a seeded d20 when you choose an Action.</p>'}
+        <button type="button" class="mode-button map-action-button ${selectedBoardMode === 'action' ? 'is-selected' : ''}" data-board-mode="action" aria-pressed="${selectedBoardMode === 'action'}">Choose ${escapeHtml(actionName(state))} on board</button>
+        ${copyControls}
+        ${offBoardChoices ? `<p>Choose a character not on the board:</p><div class="command-list">${offBoardChoices}</div>` : ''}
+        ${selectedTargetControls}
+        ${renderCommandDetails(state, isShift && selectedCopyCharacterId ? copyActions : actions, 'List legal Action choices')}
+      </section>`
+    : '';
+  const dashGroup = dashCommands.length || dashForfeit
+    ? `<section class="choice-group">
+        <h4>Dash</h4>
+        ${dashCommands.length ? '<p>Select Dash above the board, then choose a highlighted destination.</p>' : ''}
+        ${dashForfeit ? commandButton(dashForfeit, commandLabel(state, dashForfeit)) : ''}
+        ${renderCommandDetails(state, dashCommands, 'List legal Dash destinations')}
+      </section>`
+    : '';
+  const bonusGroup = bonusCommands.length || bonusForfeit
+    ? `<section class="choice-group bonus-group">
+        <h4>Natural 20 bonus movement</h4>
+        <p>Choose a highlighted destination or decline the bonus move.</p>
+        ${bonusForfeit ? commandButton(bonusForfeit, commandLabel(state, bonusForfeit)) : ''}
+        ${renderCommandDetails(state, bonusCommands, 'List legal bonus destinations')}
+      </section>`
+    : '';
+  const otherChoices = [
+    ...(shortRest ? [commandButton(shortRest, commandLabel(state, shortRest))] : []),
+    ...(noAction ? [commandButton(noAction, commandLabel(state, noAction))] : []),
+  ];
+  const choiceGroup = otherChoices.length
+    ? `<section class="choice-group">
+        <h4>Choose one</h4>
+        <div class="command-list">${otherChoices.join('')}</div>
+      </section>`
+    : '';
+  const endGroup = endActivation
+    ? `<div class="end-activation">${commandButton(endActivation, commandLabel(state, endActivation), 'secondary-button')}</div>`
+    : '';
+  const modeHelp = boardModes(commands).length
+    ? '<p class="field-hint">The board highlights choices for the selected mode. Use the text lists as an alternative.</p>'
+    : '';
+  const groups = `${movementGroup}${actionGroup}${dashGroup}${bonusGroup}${choiceGroup}${endGroup}${modeHelp}`;
+  return groups || '<p class="empty-note">No commands are available in this activation.</p>';
+}
+
+function renderTradeControls(state: GameState, commands: Command[]): string {
+  const revealCommands = commands.filter(
+    (command): command is Extract<Command, { type: 'merchantReveal' }> => command.type === 'merchantReveal',
+  );
+  if (revealCommands.length) {
+    return `<section class="choice-group">
+      <h4>Reveal cards</h4>
+      <div class="command-list">${revealCommands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
+    </section>`;
+  }
+  const tradeCommands = commands.filter(
+    (command): command is Extract<Command, { type: 'merchantTrade' }> => command.type === 'merchantTrade',
+  );
+  const revealed = state.pendingTrade?.step === 'select' ? state.pendingTrade.cards : [];
+  return `<section class="choice-group">
+    <h4>Revealed cards</h4>
+    <ul class="revealed-cards">${revealed.map((card) => `<li>${renderCardFace(card)}</li>`).join('')}</ul>
+    <p>Choose one to keep. Returned cards are ordered from top to bottom.</p>
+    <div class="command-list">${tradeCommands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
+  </section>`;
+}
+
+function renderPhaseControls(state: GameState, commands: Command[]): string {
+  switch (state.phase) {
+    case 'selectCharacters':
+      return renderSelectionControls(state, commands);
+    case 'placeCharacters':
+      return renderCharacterPlacementControls(state, commands);
+    case 'placeBarriers':
+      return renderBarrierControls(state, commands);
+    case 'turn': {
+      const activateCommands = commands.filter((command) => command.type === 'activate');
+      return `<div class="command-list activation-list">${activateCommands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>`;
+    }
+    case 'activation':
+      return renderActivationControls(state, commands);
+    case 'trade':
+      return renderTradeControls(state, commands);
+    case 'restore':
+      return `<div class="command-list">${commands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>`;
+    case 'gameOver':
+      return '<p class="empty-note">The game has ended. Start a new game to play again.</p>';
+  }
+}
+
+function renderPromptDetail(state: GameState, commands: Command[]): string {
+  const prompt = promptFor(state);
+  const legalityCount =
+    state.phase === 'placeCharacters'
+      ? commands.filter((command) => command.type === 'placeCharacter' && command.characterId === selectedPlacementCharacterId).length
+      : state.phase === 'placeBarriers'
+        ? commands.filter((command) => command.type === 'placeBarrier').length
+        : commands.length;
+  const countText = state.phase === 'gameOver' ? '' : `<span class="legal-count">${legalityCount} legal ${legalityCount === 1 ? 'command' : 'commands'}</span>`;
+  return `<section class="turn-prompt card">
+    <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(state.phase)}`}</div>
+    <h2 id="turn-prompt" tabindex="-1">${escapeHtml(prompt.title)}</h2>
+    <p>${escapeHtml(prompt.detail)}</p>
+    ${state.provisionalEnd ? '<p class="provisional-warning">The final card has been claimed; the engine is waiting for the pending Action.</p>' : ''}
+    ${countText}
+  </section>`;
+}
+
+function renderScores(state: GameState): string {
+  return `<section class="card score-card" aria-labelledby="scores-title">
+    <h3 id="scores-title">Scores</h3>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Player</th><th>Points</th><th>Cards</th></tr></thead>
+      <tbody>${state.players
+        .map(
+          (player, index) =>
+            `<tr class="${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.currentPlayer === index ? 'current-player' : ''}">
+            <th scope="row">${escapeHtml(playerLabel(state, index))}${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.currentPlayer === index ? '<span class="sr-only">, current player</span>' : ''}</th>
+              <td>${player.score}</td><td>${player.claimed.length}</td>
+            </tr>`,
+        )
+        .join('')}</tbody>
+    </table></div>
+  </section>`;
+}
+
+function renderCharacterStatus(state: GameState): string {
+  return `<section class="card status-card" aria-labelledby="characters-title">
+    <h3 id="characters-title">Shared characters</h3>
+    <ul class="character-status-list">${state.characterOrder
+      .map((id) => {
+        const character = state.characters[id]!;
+        const position = character.pos === null ? 'not on board' : coordinateLabel(character.pos);
+        const action = state.config.characters.find((definition) => definition.id === id)?.action;
+        const detail = action ? `Action: ${actionDisplayName(action)}` : 'Passive character';
+        return `<li class="status-row status-${character.status}">
+          <span class="status-indicator" aria-hidden="true">${character.status === 'ready' ? 'R' : character.status === 'exhausted' ? 'E' : '×'}</span>
+          <span class="status-character"><button type="button" class="character-info-button" data-inspect-character="${escapeHtml(id)}" aria-label="View ${escapeHtml(characterName(state, id))} details" aria-pressed="${inspectedCharacterId === id}">${escapeHtml(characterName(state, id))}</button><small>${escapeHtml(detail)}</small></span>
+          <span class="status-location">${escapeHtml(character.status)} · ${position}</span>
+        </li>`;
+      })
+      .join('')}</ul>
+  </section>`;
+}
+
+function renderCharacterInfo(state: GameState): string {
+  const definition = state.config.characters.find((character) => character.id === inspectedCharacterId);
+  if (!definition) {
+    return `<section class="card character-info-card" id="character-info" tabindex="-1" aria-live="polite">
+      <h3>Character details</h3><p>Select a character token or name to see its abilities.</p>
+    </section>`;
+  }
+  const character = state.characters[definition.id];
+  const position = character?.pos === null || character?.pos === undefined ? 'not on board' : coordinateLabel(character.pos);
+  const action = definition.action ? ACTION_REFERENCE[definition.action] : undefined;
+  const actionText = action?.description;
+  const actionBlock = definition.action
+    ? `<div class="ability-reference"><strong>Action: ${escapeHtml(action?.name ?? definition.action)}${definition.dc === undefined ? (definition.action === 'shift' ? ' · DC variable' : '') : ` · DC ${definition.dc}`}</strong><p>${escapeHtml(actionText ?? 'No reference is available for this Action.')}</p></div>`
+    : '';
+  const passiveBlocks = (definition.passives ?? [])
+    .map((passive) => {
+      const reference = PASSIVE_REFERENCE[passive];
+      return `<div class="ability-reference"><strong>Passive: ${escapeHtml(reference.name)}</strong><p>${escapeHtml(reference.description)}</p></div>`;
+    })
+    .join('');
+  return `<section class="card character-info-card" id="character-info" tabindex="-1" aria-live="polite">
+    <div class="eyebrow">Character details</div>
+    <h3>${escapeHtml(definition.name)}</h3>
+    <p class="character-info-status">${escapeHtml(character?.status ?? 'unknown')} · ${position}</p>
+    ${actionBlock}${passiveBlocks}
+  </section>`;
+}
+
+function renderDiceTray(state: GameState): string {
+  let latest = undefined;
+  for (let index = state.log.length - 1; index >= 0; index--) {
+    if (state.log[index]?.type === 'check') {
+      latest = state.log[index];
+      break;
+    }
+  }
+  const roll = latest?.data?.roll;
+  const dc = latest?.data?.dc;
+  const modifier = latest?.data?.modifier;
+  const total = latest?.data?.total;
+  const result = latest
+    ? `<div class="dice-tray-result">
+        <div class="dice-tray-die" aria-hidden="true">${typeof roll === 'number' ? roll : '—'}</div>
+        <div><strong>${typeof roll === 'number' ? `d20: ${roll}${typeof modifier === 'number' && modifier !== 0 ? ` ${modifier} = ${total}` : ''}` : 'Roll unavailable'} · ${typeof dc === 'number' ? `DC ${dc}` : 'DC unavailable'}</strong><p>${escapeHtml(latest.text)}</p></div>
+      </div>`
+    : '<p>No ability check yet.</p>';
+  return `<section class="card dice-tray" aria-labelledby="dice-tray-title">
+    <h3 id="dice-tray-title">Latest d20 check</h3><div role="status" aria-live="polite" aria-atomic="true">${result}</div>
+  </section>`;
+}
+
+function renderStacksAndBarriers(state: GameState): string {
+  const temporary = state.barriers.filter((barrier) => barrier.temporary).length;
+  const permanent = state.barriers.length - temporary;
+  return `<section class="card pieces-card" aria-labelledby="pieces-title">
+    <h3 id="pieces-title">Stacks &amp; barriers</h3>
+    <ul class="stack-status-list">${state.stacks
+      .map((stack, index) => {
+        const top = stack.cards.at(-1);
+        const view = top ? cardView(top) : null;
+        return `<li><strong>${escapeHtml(STACK_NAMES[index] ?? `Stack ${index + 1}`)}</strong><span>${coordinateLabel(stack.pos)} · ${stack.cards.length} ${stack.cards.length === 1 ? 'card' : 'cards'}${view ? ` · top <span class="card-${view.color}">${view.label}</span> (${view.points} pt)` : ''}</span></li>`;
+      })
+      .join('')}</ul>
+    <p class="barrier-summary">${permanent} / 20 permanent · ${temporary} / 1 temporary (not counted toward the cap) · setup roll ${state.barrierCap}</p>
+    <div class="legend" aria-label="Board legend">
+      <span><i class="legend-dot legal"></i>Legal destination</span>
+      <span><i class="legend-dot target"></i>Legal Action target</span>
+      <span><i class="legend-barrier"></i>Barrier</span>
+    </div>
+  </section>`;
+}
+
+function renderResult(state: GameState): string {
+  const result = state.result;
+  if (!result) return '';
+  const winners = result.winners.map((index) => playerName(state, index));
+  const headline = winners.length > 1 ? `Shared victory: ${winners.join(' & ')}` : `${winners[0] ?? 'No winner'} wins`;
+  const reason =
+    result.reason === 'noCards'
+      ? 'No cards remain in the stacks.'
+      : result.reason === 'noCharacters'
+        ? 'No characters remain in play.'
+        : result.reason === 'lastCharacter'
+          ? 'The full-round window ended with one character in play.'
+          : 'A full round passed with no legal movement, Action or restoration.';
+  const rows = state.players
+    .map(
+      (player, index) => `<tr>
+        <th scope="row">${escapeHtml(player.name)}</th>
+        <td>${player.score}</td>
+        <td>${player.claimed.length}</td>
+        <td>${result.winners.includes(index) ? 'Winner' : ''}</td>
+      </tr>`,
+    )
+    .join('');
+  return `<section class="result-card" aria-labelledby="result-title">
+    <div class="eyebrow">Game complete</div>
+    <h3 id="result-title">${escapeHtml(headline)}</h3>
+    <p>${escapeHtml(reason)}</p>
+    <p class="game-report-outcome">Final score and cards claimed are shown below.</p>
+    <div class="table-scroll"><table class="game-report-table">
+      <thead><tr><th>Player</th><th>Score</th><th>Cards</th><th>Result</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </section>`;
+}
+
+function renderLog(state: GameState): string {
+  const entries = state.log
+    .map((entry) => {
+      const actor = playerLabel(state, entry.player);
+      const dice =
+        entry.type === 'check' && entry.data && typeof entry.data.roll === 'number'
+          ? `<span class="dice-result" aria-label="d20 result ${entry.data.roll}${typeof entry.data.modifier === 'number' && entry.data.modifier !== 0 ? ` with modifier ${entry.data.modifier}` : ''}${typeof entry.data.dc === 'number' ? ` against DC ${entry.data.dc}` : ''}">d20 ${entry.data.roll}${typeof entry.data.modifier === 'number' && entry.data.modifier !== 0 ? ` ${entry.data.modifier}` : ''}${typeof entry.data.dc === 'number' ? ` / DC ${entry.data.dc}` : ''}</span>`
+          : '';
+      return `<li class="log-entry log-${escapeHtml(entry.type)}">
+        <span class="log-turn">${entry.turn ? `T${entry.turn} · ${escapeHtml(actor)}` : 'Setup'}</span>
+        ${dice}
+        <span class="log-text">${escapeHtml(entry.text)}</span>
+      </li>`;
+    })
+    .join('');
+  return `<section class="card log-card" aria-labelledby="log-title">
+    <div class="log-heading"><h3 id="log-title">Event log</h3><span>${state.log.length} ${state.log.length === 1 ? 'event' : 'events'}</span></div>
+    <ol class="event-log" aria-live="polite">${entries}</ol>
+  </section>`;
+}
+
+function boardInstruction(state: GameState, commands: Command[]): string {
+  if (seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot') {
+    return `Waiting for ${playerLabel(state, decisionPlayerIndex(state))}. Use Step bot or autoplay controls to advance.`;
+  }
+  if (state.phase === 'selectCharacters') return 'Choose one of the engine-approved character selections in Game controls.';
+  if (state.phase === 'placeCharacters') return 'Choose a character, then select a highlighted perimeter intersection.';
+  if (state.phase === 'placeBarriers') return 'Select a highlighted barrier segment away from a crossing; crossing diagonals are separate.';
+  if (state.phase === 'turn') return 'Select a highlighted ready character to activate.';
+  if (state.phase === 'restore') return 'Select a highlighted exhausted character to restore, or skip Restore in the controls.';
+  if (state.phase !== 'activation') return 'Coordinates run from A1 to I9.';
+  if (selectedBoardMode === 'move') return 'Select a highlighted destination for the ordinary Move.';
+  if (selectedBoardMode === 'dash') return 'Select a highlighted Dash destination or forfeit Dash in the controls.';
+  if (selectedBoardMode === 'bonusMove') return 'Select a highlighted bonus destination or decline the bonus in the controls.';
+  if (actionName(state) === 'Shift' && selectedCopyCharacterId === null) {
+    return 'Select a highlighted in-play character whose Action Shift can copy.';
+  }
+  if (actionName(state) === 'Shift' && selectedCopyCharacterId !== null) {
+    return 'Select one of the copied Action’s highlighted targets or destinations, or use its legal command list.';
+  }
+  if (selectedActionCharacterId) {
+    return `Choose a highlighted destination for ${characterName(state, selectedActionCharacterId)} before rolling.`;
+  }
+  if (boardSegmentsForRender.size > 0) return 'Select a highlighted legal Action segment.';
+  if (boardPositionsForRender.size > 0) return 'Select a highlighted Action target on the board.';
+  return 'Choose an eligible character in the controls to show destinations on the board.';
+}
+
+function renderGame(): string {
+  const state = session!.state;
+  if (inspectedCharacterId && !state.config.characters.some((character) => character.id === inspectedCharacterId)) {
+    inspectedCharacterId = null;
+  }
+  commandsForRender = legalCommands(state);
+  const botTurn =
+    state.phase !== 'gameOver' &&
+    seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot';
+  prepareBoardSelections(state, botTurn ? [] : commandsForRender);
+  const phaseControls = botTurn
+    ? '<p class="bot-turn-note">The bot will choose from the engine’s legal commands. Use Step bot or autoplay controls to advance.</p>'
+    : renderPhaseControls(state, commandsForRender);
+  const modeControls = !botTurn && state.phase === 'activation' ? boardModeControls(state, commandsForRender) : '';
+  const currentPlayer = playerLabel(state, state.currentPlayer);
+  const board = renderBoard(state);
+
+  return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
+    <div class="game-column">
+      ${renderPromptDetail(state, commandsForRender)}
+      <section class="card board-card" aria-labelledby="board-title">
+        <div class="board-heading">
+          <div><h3 id="board-title">Game board</h3><p>${state.phase === 'placeCharacters' ? 'Place characters on perimeter points.' : state.phase === 'placeBarriers' ? 'Place only a segment offered by the engine.' : `Current player: ${escapeHtml(currentPlayer)}`}</p></div>
+          ${modeControls}
+        </div>
+        <div class="board-viewport">${board}</div>
+        <p class="board-help" id="board-instruction" tabindex="-1" aria-live="polite">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
+      </section>
+      ${renderResult(state)}
+    </div>
+    <aside class="side-column" aria-label="Game controls and information">
+      ${renderDiceTray(state)}
+      ${renderCharacterInfo(state)}
+      <section class="card controls-card" aria-labelledby="controls-title">
+        <h3 id="controls-title">Game controls</h3>
+        <div id="phase-controls">${phaseControls}</div>
+      </section>
+      ${renderScores(state)}
+      ${renderStacksAndBarriers(state)}
+      ${renderCharacterStatus(state)}
+      ${renderLog(state)}
+    </aside>
+  </main>`;
+}
+
+function botControlsMarkup(): string {
+  if (!session || !hasBotSeats(session.config)) return '';
+  const state = session.state;
+  const player = decisionPlayerIndex(state);
+  const seat = seatForPlayer(state.config, player);
+  const gameOver = state.phase === 'gameOver';
+  const status = gameOver
+    ? 'Game complete.'
+    : seat.controller === 'human'
+      ? `Waiting for ${playerLabel(state, player)}. Bot autoplay will resume after the human turn.`
+      : autoplayBots
+        ? `${botTimer === null ? 'Bot autoplay ready' : 'Bot autoplay running'}. Next: ${playerLabel(state, player)}.`
+        : `Bot autoplay paused. Next: ${playerLabel(state, player)}.`;
+  const speedOptions = [
+    { value: 120, label: 'Fast (120 ms)' },
+    { value: 400, label: 'Normal (400 ms)' },
+    { value: 900, label: 'Slow (900 ms)' },
+  ];
+  return `<section class="bot-playback-controls" role="group" aria-label="Bot playback controls">
+    <p id="bot-playback-status" role="status" aria-live="polite">${escapeHtml(status)}</p>
+    <button type="button" class="toolbar-button" data-ui-action="step-bot" ${gameOver || seat.controller !== 'bot' ? 'disabled' : ''}>Step bot</button>
+    <button type="button" class="toolbar-button" data-ui-action="toggle-bot-autoplay" ${gameOver ? 'disabled' : ''}>${autoplayBots ? 'Pause autoplay' : 'Resume autoplay'}</button>
+    <label class="bot-speed-field" for="bot-speed">Bot speed
+      <select id="bot-speed">
+        ${speedOptions.map(({ value, label }) => `<option value="${value}" ${botSpeedMs === value ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>
+    </label>
+  </section>`;
+}
+
+function isBotTurn(): boolean {
+  return Boolean(
+    session &&
+      session.state.phase !== 'gameOver' &&
+      seatForPlayer(session.state.config, decisionPlayerIndex(session.state)).controller === 'bot',
+  );
+}
+
+function clearBotTimer(): void {
+  if (botTimer !== null) {
+    window.clearTimeout(botTimer);
+    botTimer = null;
+  }
+}
+
+function scheduleBotStep(): void {
+  if (!session || !autoplayBots || botTimer !== null || !isBotTurn()) return;
+  botTimer = window.setTimeout(runAutoBotStep, botSpeedMs);
+}
+
+function runAutoBotStep(): void {
+  botTimer = null;
+  if (!session || !autoplayBots || !isBotTurn()) {
+    render();
+    return;
+  }
+  try {
+    session = stepBot(session);
+    resetBoardSelection();
+    feedback = null;
+    scheduleBotStep();
+    render();
+  } catch (error) {
+    autoplayBots = false;
+    const message = error instanceof Error ? error.message : 'The bot command could not be applied.';
+    setFeedback('error', `Bot decision failed: ${message}`);
+    render({ focus: '#feedback' });
+  }
+}
+
+function render(options: { focus?: string } = {}): void {
+  commandIds = new Map();
+  nextCommandId = 0;
+  commandsForRender = [];
+  boardPositionsForRender = new Map();
+  boardSegmentsForRender = new Map();
+  const toolbar = session
+    ? `<div class="toolbar" role="toolbar" aria-label="Game controls">
+        <button type="button" class="toolbar-button new-game-button" data-ui-action="new">New game</button>
+      </div>`
+    : '';
+  const feedbackMarkup = feedback
+    ? `<div id="feedback" class="feedback feedback-${feedback.kind}" role="${feedback.kind === 'error' ? 'alert' : 'status'}">${escapeHtml(feedback.text)}</div>`
+    : '';
+
+  app!.innerHTML = `<div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">✦</div>
+        <div><h1>Crossroads</h1><p>Hot-seat digital playtest</p></div>
+      </div>
+      ${toolbar}
+    </header>
+    <aside class="playtest-amendment-notice" role="note" aria-label="Experimental digital-only playtest amendments">
+      <p><strong>Experimental playtest ruleset ${escapeHtml(PLAYTEST_RULESET.version)}.</strong> ${PLAYTEST_RULESET.amendments.map(({ description }) => escapeHtml(description)).join(' ')}</p>
+    </aside>
+    ${botControlsMarkup()}
+    ${feedbackMarkup}
+    ${session ? renderGame() : renderSetup()}
+    <footer class="app-footer">Engine ${escapeHtml(ENGINE_VERSION)} · Digital ruleset ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} · Rulebook ${escapeHtml(RULEBOOK.commit.slice(0, 7))} · All legal choices are engine-generated</footer>
+  </div>`;
+  if (options.focus) app!.querySelector<HTMLElement>(options.focus)?.focus();
+}
+
+function setFeedback(kind: 'status' | 'error', text: string): void {
+  feedback = { kind, text };
+}
+
+function resetBoardSelection(): void {
+  selectedBoardMode = 'move';
+  selectedActionCharacterId = null;
+  selectedCopyCharacterId = null;
+  manualRollValue = '10';
+}
+
+function performCommand(command: Command): void {
+  if (!session) return;
+  let selected = command;
+  if (command.type === 'action' && session.config.manualDice) {
+    const input = document.querySelector<HTMLInputElement>('#manual-roll');
+    const roll = input?.valueAsNumber;
+    if (roll === undefined || !Number.isInteger(roll) || roll < 1 || roll > 20) {
+      setFeedback('error', 'Enter a whole-number d20 result from 1 to 20.');
+      render({ focus: '#manual-roll' });
+      return;
+    }
+    selected = { ...command, roll };
+  }
+  try {
+    session = applyCommand(session, selected);
+    if (command.type === 'activate' || command.type === 'restore' || command.type === 'placeCharacter') {
+      inspectedCharacterId = command.characterId;
+    } else if (command.type === 'action' && typeof command.target.characterId === 'string') {
+      inspectedCharacterId = command.target.characterId;
+    }
+    feedback = null;
+    resetBoardSelection();
+    scheduleBotStep();
+    render({ focus: '#turn-prompt' });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'The command could not be applied.';
+    setFeedback('error', message);
+    render({ focus: '#feedback' });
+  }
+}
+
+function syncPlayerSeatFields(activeCount: number): void {
+  for (let index = 1; index <= 6; index++) {
+    const config = document.querySelector<HTMLElement>(`[data-player-seat="${index}"]`);
+    if (!config) continue;
+    const active = index <= activeCount;
+    const controller = config.querySelector<HTMLSelectElement>(`#player-${index}-control`);
+    const strategyField = config.querySelector<HTMLElement>('.bot-strategy-field');
+    const strategy = config.querySelector<HTMLSelectElement>(`#player-${index}-strategy`);
+    const isBot = controller?.value === 'bot';
+    for (const control of config.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
+      if (control !== strategy) control.disabled = !active;
+    }
+    if (strategyField) strategyField.hidden = !isBot;
+    if (strategy) strategy.disabled = !active || !isBot;
+  }
+}
+
+function startGame(form: HTMLFormElement): void {
+  const formData = new FormData(form);
+  const count = Number(formData.get('playerCount'));
+  const players = Array.from({ length: count }, (_, index) => {
+    const name = String(formData.get(`player-${index + 1}`) ?? '').trim();
+    return name || `Player ${index + 1}`;
+  });
+  const seats: PlayerSeat[] = [];
+  for (let index = 0; index < count; index++) {
+    const number = index + 1;
+    const controller = String(formData.get(`player-${number}-control`));
+    if (controller === 'human') {
+      seats.push({ controller: 'human' });
+      continue;
+    }
+    const strategy = String(formData.get(`player-${number}-strategy`));
+    if (controller !== 'bot' || !isBotStrategy(strategy)) {
+      setFeedback('error', `Choose a valid controller and strategy for Player ${number}.`);
+      render();
+      return;
+    }
+    seats.push({ controller: 'bot', strategy });
+  }
+  const selectionMode = String(formData.get('selectionMode'));
+  const characterPool = String(formData.get('characterPool'));
+  if (
+    (selectionMode !== 'randomDraft' && selectionMode !== 'playerSelection') ||
+    (characterPool !== 'coreOnly' && characterPool !== 'mixed')
+  ) {
+    setFeedback('error', 'Choose a valid character selection method and pool.');
+    render();
+    return;
+  }
+  const characters = characterPool === 'coreOnly' ? [...CORE_CHARACTERS] : [...ALL_CHARACTERS];
+  const characterCount = Number(formData.get('characterCount'));
+  const stackSize = Number(formData.get('stackSize'));
+  const seed = Number(formData.get('seed'));
+
+  const config: GameConfig = {
+    players,
+    seats,
+    characters,
+    characterSelection: { mode: selectionMode, pool: characterPool, count: characterCount },
+    stackSize,
+    seed,
+    characterPlacement: 'manual',
+    manualDice: formData.get('manualDice') === 'on',
+  };
+  try {
+    clearBotTimer();
+    session = startSession(config);
+    autoplayBots = hasBotSeats(config);
+    selectedPlacementCharacterId = characters[0]?.id ?? '';
+    inspectedCharacterId = null;
+    resetBoardSelection();
+    feedback = null;
+    scheduleBotStep();
+    render({ focus: '#turn-prompt' });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'The game could not be started.';
+    setFeedback('error', message);
+    render();
+  }
+}
+
+function executeUiAction(action: string): void {
+  try {
+    switch (action) {
+      case 'step-bot':
+        if (!session) throw new Error('Start a game before stepping a bot.');
+        clearBotTimer();
+        autoplayBots = false;
+        session = stepBot(session);
+        resetBoardSelection();
+        feedback = null;
+        render({ focus: '#turn-prompt' });
+        return;
+      case 'toggle-bot-autoplay':
+        if (!session || !hasBotSeats(session.config)) return;
+        autoplayBots = !autoplayBots;
+        if (autoplayBots) scheduleBotStep();
+        else clearBotTimer();
+        render({ focus: '[data-ui-action="toggle-bot-autoplay"]' });
+        return;
+      case 'clear-action-target':
+        selectedActionCharacterId = null;
+        render({ focus: BOARD_FOCUS });
+        return;
+      case 'new':
+        if (session && !window.confirm('Start a new game? The current in-memory game will be replaced.')) return;
+        clearBotTimer();
+        autoplayBots = false;
+        session = null;
+        selectedPlacementCharacterId = '';
+        inspectedCharacterId = null;
+        resetBoardSelection();
+        feedback = null;
+        render({ focus: '#setup-title' });
+        return;
+      default:
+        throw new Error(`Unknown interface action "${action}".`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'The requested interface action failed.';
+    setFeedback('error', message);
+    render({ focus: '#feedback' });
+  }
+}
+
+function chooseBoardSelection(selection: BoardSelection): void {
+  if (selection.kind === 'command') {
+    performCommand(selection.command);
+  } else if (selection.kind === 'copy-character') {
+    selectedCopyCharacterId = selection.characterId;
+    selectedActionCharacterId = null;
+    inspectedCharacterId = selection.characterId;
+    render({ focus: BOARD_FOCUS });
+  } else {
+    selectedActionCharacterId = selection.characterId;
+    inspectedCharacterId = selection.characterId;
+    render({ focus: BOARD_FOCUS });
+  }
+}
+
+app.addEventListener('submit', (event) => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || form.id !== 'setup-form') return;
+  event.preventDefault();
+  startGame(form);
+});
+
+app.addEventListener('change', (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.id === 'player-count') {
+    const activeCount = Number((target as HTMLSelectElement).value);
+    syncPlayerSeatFields(activeCount);
+    return;
+  }
+  if (/^player-\d+-control$/.test(target.id)) {
+    const activeCount = Number(document.querySelector<HTMLSelectElement>('#player-count')?.value ?? 2);
+    syncPlayerSeatFields(activeCount);
+    return;
+  }
+  if (target.id === 'bot-speed') {
+    const speed = Number((target as HTMLSelectElement).value);
+    if ([120, 400, 900].includes(speed)) botSpeedMs = speed;
+    return;
+  }
+  if (target.id === 'character-pool') {
+    const countInput = document.querySelector<HTMLInputElement>('#character-count');
+    if (countInput) countInput.max = (target as HTMLSelectElement).value === 'coreOnly' ? '10' : '12';
+    return;
+  }
+});
+
+app.addEventListener('input', (event) => {
+  const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === 'manual-roll') manualRollValue = target.value;
+});
+
+function isBoardMode(value: string): value is BoardMode {
+  return value === 'move' || value === 'dash' || value === 'bonusMove' || value === 'action';
+}
+
+app.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const commandElement = target.closest<HTMLElement>('[data-command-index]');
+  if (commandElement) {
+    const command = commandIds.get(Number(commandElement.dataset.commandIndex));
+    if (command) performCommand(command);
+    return;
+  }
+  const uiAction = target.closest<HTMLElement>('[data-ui-action]');
+  if (uiAction?.dataset.uiAction) {
+    executeUiAction(uiAction.dataset.uiAction);
+    return;
+  }
+  const modeButton = target.closest<HTMLElement>('[data-board-mode]');
+  const mode = modeButton?.dataset.boardMode;
+  if (mode && isBoardMode(mode) && boardModes(commandsForRender).includes(mode)) {
+    selectedBoardMode = mode;
+    selectedActionCharacterId = null;
+    selectedCopyCharacterId = null;
+    render({ focus: BOARD_FOCUS });
+    return;
+  }
+  const copyClear = target.closest<HTMLElement>('[data-copy-character-clear]');
+  if (copyClear) {
+    selectedCopyCharacterId = null;
+    selectedActionCharacterId = null;
+    render({ focus: BOARD_FOCUS });
+    return;
+  }
+  const copyChoice = target.closest<HTMLElement>('[data-copy-character]');
+  const copyId = copyChoice?.dataset.copyCharacter;
+  if (
+    copyId &&
+    selectedBoardMode === 'action' &&
+    actionCommands(commandsForRender).some((command) => command.target.copyCharacterId === copyId)
+  ) {
+    selectedCopyCharacterId = copyId;
+    selectedActionCharacterId = null;
+    inspectedCharacterId = copyId;
+    render({ focus: BOARD_FOCUS });
+    return;
+  }
+  const placementChoice = target.closest<HTMLElement>('[data-placement-character]');
+  const placementId = placementChoice?.dataset.placementCharacter;
+  if (placementId && commandsForRender.some(
+    (command) => command.type === 'placeCharacter' && command.characterId === placementId,
+  )) {
+    selectedPlacementCharacterId = placementId;
+    inspectedCharacterId = placementId;
+    render({ focus: BOARD_FOCUS });
+    return;
+  }
+  const actionChoice = target.closest<HTMLElement>('[data-action-character]');
+  const actionId = actionChoice?.dataset.actionCharacter;
+  if (actionId && selectedBoardMode === 'action' && actionCommands(commandsForRender).some(
+    (command) => command.target.characterId === actionId,
+  )) {
+    selectedActionCharacterId = actionId;
+    inspectedCharacterId = actionId;
+    render({ focus: BOARD_FOCUS });
+    return;
+  }
+  const boardPosition = target.closest<SVGElement>('[data-board-pos]');
+  if (boardPosition?.dataset.boardPos !== undefined) {
+    const selection = boardPositionsForRender.get(Number(boardPosition.dataset.boardPos));
+    if (selection) chooseBoardSelection(selection);
+    return;
+  }
+  const boardSegment = target.closest<SVGElement>('[data-board-seg]');
+  if (boardSegment?.dataset.boardSeg) {
+    const selection = boardSegmentsForRender.get(boardSegment.dataset.boardSeg);
+    if (selection) chooseBoardSelection(selection);
+    return;
+  }
+  const inspection = target.closest<Element>('[data-inspect-character]');
+  const inspectedId = inspection?.getAttribute('data-inspect-character');
+  if (inspectedId && session?.state.characters[inspectedId]) {
+    inspectedCharacterId = inspectedId;
+    render({ focus: '#character-info' });
+  }
+});
+
+app.addEventListener('keydown', (event) => {
+  const target = event.target;
+  if (!(target instanceof SVGElement) || !target.matches('[data-board-pos], [data-board-seg], [data-inspect-character]')) return;
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    return;
+  }
+  if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const choices = [...app!.querySelectorAll<SVGElement>('.board-svg [data-board-pos], .board-svg [data-board-seg], .board-svg [data-inspect-character]')];
+  const current = choices.indexOf(target);
+  if (current < 0 || choices.length === 0) return;
+  const index =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? choices.length - 1
+        : (current + (event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length;
+  const next = choices[index]!;
+  event.preventDefault();
+  target.setAttribute('tabindex', '-1');
+  next.setAttribute('tabindex', '0');
+  next.focus();
+});
+
+render();

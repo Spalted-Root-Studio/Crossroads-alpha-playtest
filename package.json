@@ -1,0 +1,20 @@
+{
+  "name": "crossroads-alpha-playtest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local browser-playable Crossroads alpha playtest.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.9"
+  }
+}
