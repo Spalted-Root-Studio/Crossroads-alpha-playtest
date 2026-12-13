@@ -1,6 +1,6 @@
 # Crossroads Alpha Playtest
 
-Welcome to the alpha playtest for Crossroads.
+Welcome to the closed alpha playtest for Crossroads.
 
 Crossroads is a tactical strategy game for 2–6+ players built around shared heroes, contested treasure, shifting routes and unique character abilities. This repository contains the current browser-playable test build used for gameplay evaluation and balancing.
 
