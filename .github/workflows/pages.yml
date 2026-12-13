@@ -19,10 +19,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
+      - name: Download repository source
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/${GITHUB_SHA}" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
