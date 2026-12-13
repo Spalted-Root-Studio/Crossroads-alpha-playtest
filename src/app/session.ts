@@ -3,22 +3,61 @@ import {
   apply as applyEngine,
   createGame,
   decisionPlayerIndex,
+  ENGINE_VERSION,
   legalCommands,
-  sameTarget,
+  PLAYTEST_RULESET,
   seatForPlayer,
+  replay,
+  RULEBOOK,
+  sameTarget,
+  BOT_STRATEGIES,
   type BotDecisionRecord,
+  type BotStrategy,
   type Command,
   type GameConfig,
   type GameState,
   type HistoryCommand,
+  type PlayerSeat,
 } from '../engine';
 import { clone } from '../engine/clone';
 import { chooseBotCommand } from '../ai/bots';
 
+const REPLAY_FORMAT = 'crossroads-playtest-replay';
+const REPLAY_SCHEMA_VERSION = 1;
+const COMMAND_TYPES = new Set([
+  'selectCharacter',
+  'placeCharacter',
+  'placeBarrier',
+  'activate',
+  'move',
+  'dash',
+  'shortRest',
+  'noAction',
+  'action',
+  'merchantReveal',
+  'merchantTrade',
+  'bonusMove',
+  'endActivation',
+  'restore',
+  'skipRestore',
+]);
+
 export interface GameSession {
   config: GameConfig;
   commands: HistoryCommand[];
+  /** Number of commands currently applied; later commands are retained for redo. */
+  cursor: number;
   state: GameState;
+}
+
+interface ReplayFile {
+  format: typeof REPLAY_FORMAT;
+  schemaVersion: typeof REPLAY_SCHEMA_VERSION;
+  engineVersion: string;
+  rulebookCommit: string;
+  playtestRuleset: typeof PLAYTEST_RULESET;
+  config: GameConfig;
+  commands: HistoryCommand[];
 }
 
 export function startSession(config: GameConfig): GameSession {
@@ -26,6 +65,7 @@ export function startSession(config: GameConfig): GameSession {
   return {
     config: savedConfig,
     commands: [],
+    cursor: 0,
     state: createGame(savedConfig),
   };
 }
@@ -58,11 +98,8 @@ export function applyCommand(session: GameSession, command: Command): GameSessio
     throw new Error('The selected command is not currently legal.');
   }
   const state = applyEngine(session.state, command).state;
-  return {
-    config: session.config,
-    commands: [...session.commands, clone(command)],
-    state,
-  };
+  const commands = [...session.commands.slice(0, session.cursor), clone(command)];
+  return { config: session.config, commands, cursor: commands.length, state };
 }
 
 export function stepBot(session: GameSession): GameSession {
@@ -78,9 +115,150 @@ export function stepBot(session: GameSession): GameSession {
     command: choice.command,
   };
   const state = applyEngineBotDecision(session.state, decision).state;
+  const commands = [...session.commands.slice(0, session.cursor), clone(decision)];
+  return { config: session.config, commands, cursor: commands.length, state };
+}
+
+export function undoSession(session: GameSession): GameSession {
+  if (session.cursor === 0) throw new Error('There is no command to undo.');
+  const cursor = session.cursor - 1;
   return {
+    ...session,
+    cursor,
+    state: replay(session.config, session.commands.slice(0, cursor)),
+  };
+}
+
+export function redoSession(session: GameSession): GameSession {
+  if (session.cursor >= session.commands.length) throw new Error('There is no command to redo.');
+  const cursor = session.cursor + 1;
+  return {
+    ...session,
+    cursor,
+    state: replay(session.config, session.commands.slice(0, cursor)),
+  };
+}
+
+export function serializeReplay(session: GameSession): string {
+  const replayFile: ReplayFile = {
+    format: REPLAY_FORMAT,
+    schemaVersion: REPLAY_SCHEMA_VERSION,
+    engineVersion: ENGINE_VERSION,
+    rulebookCommit: RULEBOOK.commit,
+    playtestRuleset: PLAYTEST_RULESET,
     config: session.config,
-    commands: [...session.commands, clone(decision)],
+    commands: session.commands.slice(0, session.cursor),
+  };
+  return JSON.stringify(replayFile, null, 2);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isCharacterDef(value: unknown): boolean {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') return false;
+  if (value.action !== undefined && typeof value.action !== 'string') return false;
+  if (value.dc !== undefined && typeof value.dc !== 'number') return false;
+  return value.passives === undefined || (Array.isArray(value.passives) && value.passives.every((item) => typeof item === 'string'));
+}
+
+function isPlayerSeat(value: unknown): value is PlayerSeat {
+  if (!isRecord(value)) return false;
+  if (value.controller === 'human') return value.strategy === undefined;
+  return value.controller === 'bot' && BOT_STRATEGIES.includes(value.strategy as BotStrategy);
+}
+
+function isGameConfig(value: unknown): value is GameConfig {
+  if (!isRecord(value)) return false;
+  if (!Array.isArray(value.players) || !value.players.every((player) => typeof player === 'string')) return false;
+  if (value.seats !== undefined && (!Array.isArray(value.seats) || !value.seats.every(isPlayerSeat))) return false;
+  if (Array.isArray(value.seats) && value.seats.length !== value.players.length) return false;
+  if (!Array.isArray(value.characters) || !value.characters.every(isCharacterDef)) return false;
+  if (!Number.isInteger(value.stackSize) || !Number.isInteger(value.seed)) return false;
+  if (
+    value.characterSelection !== undefined &&
+    (!isRecord(value.characterSelection) ||
+      (value.characterSelection.mode !== 'randomDraft' && value.characterSelection.mode !== 'playerSelection') ||
+      (value.characterSelection.pool !== 'coreOnly' && value.characterSelection.pool !== 'mixed') ||
+      !Number.isInteger(value.characterSelection.count))
+  ) {
+    return false;
+  }
+  if (value.manualDice !== undefined && typeof value.manualDice !== 'boolean') return false;
+  if (value.barrierCount !== undefined && !Number.isInteger(value.barrierCount)) return false;
+  if (value.attackRule !== undefined) return false;
+  if (
+    value.characterPlacement !== undefined &&
+    value.characterPlacement !== 'auto' &&
+    value.characterPlacement !== 'manual' &&
+    !isRecord(value.characterPlacement)
+  ) {
+    return false;
+  }
+  if (value.stackPositions !== undefined && (!Array.isArray(value.stackPositions) || value.stackPositions.length !== 3)) {
+    return false;
+  }
+  return true;
+}
+
+function isCommand(value: unknown): value is Command {
+  return isRecord(value) && typeof value.type === 'string' && COMMAND_TYPES.has(value.type);
+}
+
+function isHistoryCommand(value: unknown): value is HistoryCommand {
+  if (!isRecord(value)) return false;
+  if (value.type !== 'botDecision') return isCommand(value);
+  return (
+    BOT_STRATEGIES.includes(value.strategy as BotStrategy) &&
+    typeof value.rationale === 'string' &&
+    isCommand(value.command)
+  );
+}
+
+function decodeReplay(value: unknown): ReplayFile {
+  if (!isRecord(value) || value.format !== REPLAY_FORMAT || value.schemaVersion !== REPLAY_SCHEMA_VERSION) {
+    throw new Error('This is not a supported Crossroads playtest replay.');
+  }
+  if (typeof value.engineVersion !== 'string') throw new Error('The replay engine version is invalid.');
+  if (
+    value.engineVersion !== ENGINE_VERSION ||
+    value.rulebookCommit !== RULEBOOK.commit ||
+    canonical(value.playtestRuleset) !== canonical(PLAYTEST_RULESET)
+  ) {
+    throw new Error('This replay was created for a different engine or rulebook revision, or a different experimental playtest ruleset.');
+  }
+  if (!isGameConfig(value.config)) throw new Error('The replay configuration is invalid.');
+  if (!Array.isArray(value.commands) || !value.commands.every(isHistoryCommand)) {
+    throw new Error('The replay command history is invalid.');
+  }
+  return {
+    format: REPLAY_FORMAT,
+    schemaVersion: REPLAY_SCHEMA_VERSION,
+    engineVersion: value.engineVersion,
+    rulebookCommit: RULEBOOK.commit,
+    playtestRuleset: PLAYTEST_RULESET,
+    config: value.config,
+    commands: value.commands,
+  };
+}
+
+export function deserializeReplay(text: string): GameSession {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'unknown parse error';
+    throw new Error(`Replay file is not valid JSON: ${detail}`);
+  }
+  const replayFile = decodeReplay(value);
+  const config = clone(replayFile.config);
+  const commands = clone(replayFile.commands);
+  const state = replay(config, commands);
+  return {
+    config,
+    commands,
+    cursor: commands.length,
     state,
   };
 }

@@ -24,10 +24,15 @@ import {
 } from '../engine';
 import { cardView } from './card-view';
 import { characterTokenArt } from './token-art';
+import { buildGameReport } from '../simulation/report';
 import {
   applyCommand,
+  deserializeReplay,
+  redoSession,
+  serializeReplay,
   stepBot,
   startSession,
+  undoSession,
   type GameSession,
 } from './session';
 import './styles.css';
@@ -40,6 +45,7 @@ type BoardSelection =
   | { kind: 'action-character'; characterId: string; label: string; style: 'target' }
   | { kind: 'copy-character'; characterId: string; label: string; style: 'target' };
 
+const STORAGE_KEY = 'crossroads.hot-seat.replay.v1';
 const BOARD_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"], #board-instruction';
 const STACK_NAMES = ['Crown', 'Dragon', 'Tree'];
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
@@ -981,7 +987,7 @@ function renderPhaseControls(state: GameState, commands: Command[]): string {
     case 'restore':
       return `<div class="command-list">${commands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>`;
     case 'gameOver':
-      return '<p class="empty-note">The game has ended. Start a new game to play again.</p>';
+      return '<p class="empty-note">The game has ended. Export the replay or start a new game.</p>';
   }
 }
 
@@ -1113,37 +1119,103 @@ function renderStacksAndBarriers(state: GameState): string {
 }
 
 function renderResult(state: GameState): string {
-  const result = state.result;
-  if (!result) return '';
-  const winners = result.winners.map((index) => playerName(state, index));
-  const headline = winners.length > 1 ? `Shared victory: ${winners.join(' & ')}` : `${winners[0] ?? 'No winner'} wins`;
-  const reason =
-    result.reason === 'noCards'
-      ? 'No cards remain in the stacks.'
-      : result.reason === 'noCharacters'
-        ? 'No characters remain in play.'
-        : result.reason === 'lastCharacter'
-          ? 'The full-round window ended with one character in play.'
-          : 'A full round passed with no legal movement, Action or restoration.';
-  const rows = state.players
-    .map(
-      (player, index) => `<tr>
-        <th scope="row">${escapeHtml(player.name)}</th>
-        <td>${player.score}</td>
-        <td>${player.claimed.length}</td>
-        <td>${result.winners.includes(index) ? 'Winner' : ''}</td>
-      </tr>`,
-    )
+  if (!state.result) return '';
+  const report = buildGameReport(state, {
+    gameNumber: 1,
+    status: 'completed',
+    commandCount: session?.commands.length ?? 0,
+  });
+  const winners = report.contestants.filter((contestant) => contestant.winner);
+  const headline =
+    report.ending.winBasis === 'sharedVictory'
+      ? `Shared victory: ${winners.map((winner) => winner.name).join(' & ')}`
+      : `${winners[0]?.name ?? 'No winner'} wins`;
+  const characterRows = report.characters
+    .map((character) => {
+      const impact = character.scoringImpactHeuristic.value;
+      const impactLabel =
+        impact === null ? 'Not rated (0 activations)' : `${impact.toFixed(2)} points / activation`;
+      const subscores = [
+        ['Brutality', character.impactSubscores.brutality],
+        ['Interactivity', character.impactSubscores.interactivity],
+        ['Mobility', character.impactSubscores.mobility],
+        ['Claim tendency', character.impactSubscores.claimTendency],
+        ['Observed target rate', character.impactSubscores.observedEliminationTargetRate],
+      ]
+        .map(
+          ([label, subscore]) => {
+            if (typeof label !== 'string' || typeof subscore !== 'object' || subscore === null) {
+              throw new Error('The game report contains an invalid impact subscore.');
+            }
+            const value = subscore.value === null ? 'not rated' : subscore.value.toFixed(2);
+            return `<li><strong>${escapeHtml(label)}</strong>: ${value} (${subscore.numerator}/${subscore.denominator}; ${escapeHtml(subscore.scale)})</li>`;
+          },
+        )
+        .join('');
+      return `<tr>
+        <th scope="row">${escapeHtml(character.characterName)}</th>
+        <td>${character.creditedPoints}</td>
+        <td>${character.activationCount}</td>
+        <td>${character.eliminationsCaused}</td>
+        <td>${character.eliminationsSuffered}</td>
+        <td>${character.restorationCount}</td>
+        <td>${character.movementCount}</td>
+        <td>${character.interactionEventParticipationCount}</td>
+        <td>${character.successfulClaimCount} / ${character.claimOpportunityCount}</td>
+        <td>${impactLabel}</td>
+        <td><ul class="impact-subscore-list">${subscores}</ul></td>
+      </tr>`;
+    })
+    .join('');
+  const matrixTokenIds = report.eliminationMatrix.tokenIds;
+  const matrixHeaders = matrixTokenIds
+    .map((id) => `<th scope="col">${escapeHtml(characterName(state, id))}</th>`)
+    .join('');
+  const matrixRows = matrixTokenIds
+    .map((attackerId) => {
+      const cells = matrixTokenIds
+        .map((victimId) => {
+          const cell = report.eliminationMatrix.cells.find(
+            (candidate) =>
+              candidate.attackerCharacterId === attackerId && candidate.victimCharacterId === victimId,
+          );
+          if (!cell) throw new Error(`The elimination matrix is missing ${attackerId} -> ${victimId}.`);
+          return `<td>${cell.eliminationCount} / ${cell.appearancePairSamples}</td>`;
+        })
+        .join('');
+      return `<tr><th scope="row">${escapeHtml(characterName(state, attackerId))}</th>${cells}</tr>`;
+    })
     .join('');
   return `<section class="result-card" aria-labelledby="result-title">
     <div class="eyebrow">Game complete</div>
     <h3 id="result-title">${escapeHtml(headline)}</h3>
-    <p>${escapeHtml(reason)}</p>
-    <p class="game-report-outcome">Final score and cards claimed are shown below.</p>
+    <p>${escapeHtml(report.ending.reasonDescription)}</p>
+    <p class="game-report-outcome">${escapeHtml(report.ending.outcomeDetail)}</p>
+    <h4>Contestant turns and estimated time</h4>
     <div class="table-scroll"><table class="game-report-table">
-      <thead><tr><th>Player</th><th>Score</th><th>Cards</th><th>Result</th></tr></thead>
-      <tbody>${rows}</tbody>
+      <thead><tr><th>Contestant</th><th>Score</th><th>Cards</th><th>Completed turns</th><th>Estimated time</th></tr></thead>
+      <tbody>${report.contestants
+        .map(
+          (contestant) =>
+            `<tr><th scope="row">${escapeHtml(contestant.name)}</th><td>${contestant.score}</td><td>${contestant.cardsClaimed}</td><td>${contestant.completedTurns}</td><td>~${contestant.estimatedTurnSeconds} sec</td></tr>`,
+        )
+        .join('')}</tbody>
     </table></div>
+    <h4>Character contributions</h4>
+    <p class="game-report-note">Each listed token is one selected appearance sample. Subscores show numerator/denominator and scale; zero denominators are not rated.</p>
+    <div class="table-scroll"><table class="game-report-table character-report-table">
+      <thead><tr><th>Character</th><th>Credited points</th><th>Activations</th><th>Elims caused</th><th>Elims suffered</th><th>Restorations</th><th>Movement events</th><th>Interaction events</th><th>Claims / eligible moves</th><th>Scoring impact heuristic</th><th>Descriptive impact subscores</th></tr></thead>
+      <tbody>${characterRows}</tbody>
+    </table></div>
+    <details class="elimination-matrix-details">
+      <summary>Attacker-to-victim elimination matrix (rows are attackers)</summary>
+      <div class="table-scroll"><table class="game-report-table elimination-matrix-table">
+        <caption>Elimination count / game appearances in which both token types were selected</caption>
+        <thead><tr><th>Attacker</th>${matrixHeaders}</tr></thead>
+        <tbody>${matrixRows}</tbody>
+      </table></div>
+    </details>
+    <p class="game-report-note">Estimated time is completed turns × 30 seconds; it is not measured. Movement counts each completed movement event once (not each board segment); restorations count Restore-stage events, not Revive/Undeath returns. Interactivity counts direct character-target Action checks and attributed eliminations. Claim tendency uses scored claims divided by eligible stack-entry movements. The observed elimination-target rate describes past outcomes, not prediction. Scoring impact is credited points ÷ activations; these heuristics are not objective character strength.</p>
   </section>`;
 }
 
@@ -1310,17 +1382,28 @@ function runAutoBotStep(): void {
   }
 }
 
+function loadSession(nextSession: GameSession): void {
+  clearBotTimer();
+  session = nextSession;
+  autoplayBots = hasBotSeats(nextSession.config);
+  scheduleBotStep();
+}
+
 function render(options: { focus?: string } = {}): void {
   commandIds = new Map();
   nextCommandId = 0;
   commandsForRender = [];
   boardPositionsForRender = new Map();
   boardSegmentsForRender = new Map();
-  const toolbar = session
-    ? `<div class="toolbar" role="toolbar" aria-label="Game controls">
-        <button type="button" class="toolbar-button new-game-button" data-ui-action="new">New game</button>
-      </div>`
-    : '';
+  const toolbar = `<div class="toolbar" role="toolbar" aria-label="Game history and save controls">
+    <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
+    <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
+    <button type="button" class="toolbar-button" data-ui-action="save" ${!session ? 'disabled' : ''}>Save in browser</button>
+    <button type="button" class="toolbar-button" data-ui-action="load">Load browser save</button>
+    <button type="button" class="toolbar-button" data-ui-action="export" ${!session ? 'disabled' : ''}>Export replay</button>
+    <label class="toolbar-button import-button">Import replay<input id="replay-file" type="file" accept="application/json,.json" /></label>
+    ${session ? '<button type="button" class="toolbar-button new-game-button" data-ui-action="new">New game</button>' : ''}
+  </div>`;
   const feedbackMarkup = feedback
     ? `<div id="feedback" class="feedback feedback-${feedback.kind}" role="${feedback.kind === 'error' ? 'alert' : 'status'}">${escapeHtml(feedback.text)}</div>`
     : '';
@@ -1471,6 +1554,55 @@ function startGame(form: HTMLFormElement): void {
 function executeUiAction(action: string): void {
   try {
     switch (action) {
+      case 'undo':
+        if (!session) return;
+        clearBotTimer();
+        session = undoSession(session);
+        resetBoardSelection();
+        scheduleBotStep();
+        setFeedback('status', 'Undid the last game command.');
+        render({ focus: '#turn-prompt' });
+        return;
+      case 'redo':
+        if (!session) return;
+        clearBotTimer();
+        session = redoSession(session);
+        resetBoardSelection();
+        scheduleBotStep();
+        setFeedback('status', 'Redid the next game command.');
+        render({ focus: '#turn-prompt' });
+        return;
+      case 'save':
+        if (!session) throw new Error('Start a game before saving.');
+        window.localStorage.setItem(STORAGE_KEY, serializeReplay(session));
+        setFeedback('status', 'Game history saved in this browser.');
+        render({ focus: '#feedback' });
+        return;
+      case 'load': {
+        const saved = window.localStorage.getItem(STORAGE_KEY);
+        if (!saved) throw new Error('There is no saved game in this browser yet.');
+        const loaded = deserializeReplay(saved);
+        loadSession(loaded);
+        selectedPlacementCharacterId = loaded.config.characters[0]?.id ?? '';
+        inspectedCharacterId = null;
+        resetBoardSelection();
+        setFeedback('status', 'Saved game loaded from reproducible history.');
+        render({ focus: '#turn-prompt' });
+        return;
+      }
+      case 'export': {
+        if (!session) throw new Error('Start a game before exporting a replay.');
+        const blob = new Blob([serializeReplay(session)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `crossroads-seed-${session.config.seed}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+        setFeedback('status', 'Replay export started.');
+        render({ focus: '#feedback' });
+        return;
+      }
       case 'step-bot':
         if (!session) throw new Error('Start a game before stepping a bot.');
         clearBotTimer();
@@ -1527,6 +1659,26 @@ function chooseBoardSelection(selection: BoardSelection): void {
   }
 }
 
+async function importReplayFile(input: HTMLInputElement): Promise<void> {
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const loaded = deserializeReplay(await file.text());
+    loadSession(loaded);
+    selectedPlacementCharacterId = loaded.config.characters[0]?.id ?? '';
+    inspectedCharacterId = null;
+    resetBoardSelection();
+    feedback = null;
+    render({ focus: '#turn-prompt' });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'The replay could not be loaded.';
+    setFeedback('error', message);
+    render({ focus: '#feedback' });
+  } finally {
+    input.value = '';
+  }
+}
+
 app.addEventListener('submit', (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement) || form.id !== 'setup-form') return;
@@ -1557,6 +1709,7 @@ app.addEventListener('change', (event) => {
     if (countInput) countInput.max = (target as HTMLSelectElement).value === 'coreOnly' ? '10' : '12';
     return;
   }
+  if (target.id === 'replay-file') void importReplayFile(target as HTMLInputElement);
 });
 
 app.addEventListener('input', (event) => {
