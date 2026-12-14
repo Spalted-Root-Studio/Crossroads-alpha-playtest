@@ -148,6 +148,8 @@ function botStrategyName(strategy: BotStrategy): string {
       return 'Point-focused';
     case 'obstructionFocused':
       return 'Obstruction-focused';
+    case 'planAhead':
+      return 'Plan ahead';
   }
 }
 
@@ -612,7 +614,7 @@ function renderBoard(state: GameState): string {
         ${tokenArtwork}
         <circle class="status-dot" cx="${x + 17}" cy="${y - 17}" r="9" />
         <text class="status-mark" x="${x + 17}" y="${y - 14}">${statusMark}</text>
-        <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22" />
+        <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" title="${escapeHtml(name)}" aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22" />
       </g>`;
     })
     .join('');
@@ -719,6 +721,7 @@ function renderSetup(): string {
           <option value="hybrid" selected>Hybrid</option>
           <option value="pointFocused">Point-focused</option>
           <option value="obstructionFocused">Obstruction-focused</option>
+          <option value="planAhead">Plan ahead</option>
         </select>
       </label>
     </div>`;

@@ -260,6 +260,85 @@ function chooseHybrid(state: GameState, commands: Command[]): BotChoice {
   };
 }
 
+const PLAN_AHEAD_COMMAND_LIMIT = 10;
+
+function planAheadStateValue(state: GameState, rootPlayer: number): number {
+  if (state.result) {
+    if (state.result.winners.includes(rootPlayer)) return 1_000_000;
+    return -1_000_000;
+  }
+
+  const root = state.players[rootPlayer]!;
+  let opponentScore = 0;
+  for (let player = 0; player < state.players.length; player++) {
+    if (player !== rootPlayer) opponentScore += state.players[player]!.score;
+  }
+
+  const rootOptions = availableOptions(state, null);
+  return (root.score - opponentScore) * 1_000 + rootOptions * 10 + visibleTopPoints(state);
+}
+
+function planAheadSearch(
+  state: GameState,
+  remaining: number,
+  rootPlayer: number,
+): number {
+  if (remaining === 0 || state.result) return planAheadStateValue(state, rootPlayer);
+
+  const commands = progressCandidates(state, legalCommands(state));
+  if (commands.length === 0) return planAheadStateValue(state, rootPlayer);
+
+  const actingPlayer = decisionPlayerIndex(state);
+  const evaluated = commands.map((command) => {
+    const next = apply(state, command).state;
+    const gain = next.players[actingPlayer]!.score - state.players[actingPlayer]!.score;
+    const immediate = (actingPlayer === rootPlayer ? gain : -gain) * 100;
+    return { command, next, immediate };
+  });
+
+  const sorted = [...evaluated].sort((left, right) => {
+    if (right.immediate !== left.immediate) return right.immediate - left.immediate;
+    const leftKey = `${left.command.type}:${JSON.stringify(left.command)}`;
+    const rightKey = `${right.command.type}:${JSON.stringify(right.command)}`;
+    return leftKey.localeCompare(rightKey);
+  });
+
+  let best = actingPlayer === rootPlayer ? -Infinity : Infinity;
+  for (const candidate of sorted.slice(0, PLAN_AHEAD_COMMAND_LIMIT)) {
+    const value =
+      candidate.immediate +
+      planAheadSearch(candidate.next, remaining - 1, rootPlayer);
+    if (actingPlayer === rootPlayer) best = Math.max(best, value);
+    else best = Math.min(best, value);
+  }
+  return best;
+}
+
+function choosePlanAhead(state: GameState, commands: Command[]): BotChoice {
+  if (!['turn', 'activation', 'trade', 'restore'].includes(state.phase)) {
+    return {
+      command: chooseSeeded(state, commands, 'plan-ahead-setup'),
+      rationale: 'Setup uses a seeded choice among legal commands; the three-ply search applies during play.',
+    };
+  }
+
+  const rootPlayer = decisionPlayerIndex(state);
+  const evaluated = commands.map((command) => {
+    const next = apply(state, command).state;
+    const gain = scoreGain(state, next, rootPlayer);
+    const horizon = planAheadSearch(next, 2, rootPlayer);
+    return { command, gain, horizon, value: gain * 100 + horizon };
+  });
+  const highest = Math.max(...evaluated.map((choice) => choice.value));
+  const best = evaluated.filter((choice) => choice.value === highest);
+  const choice = chooseSeeded(state, best, 'plan-ahead-tie');
+  const detail =
+    choice.gain > 0
+      ? `the first of three decision plies scores ${choice.gain} point${choice.gain === 1 ? '' : 's'} and leads to the best searched horizon`
+      : 'the three-ply search (this move plus two more decision plies) finds the strongest future position';
+  return { command: choice.command, rationale: detail };
+}
+
 export function chooseBotCommand(state: GameState, strategy: BotStrategy): BotChoice {
   const offered = legalCommands(state);
   if (offered.length === 0) throw new Error(`No legal command is available in phase ${state.phase}.`);
@@ -274,5 +353,7 @@ export function chooseBotCommand(state: GameState, strategy: BotStrategy): BotCh
       return choosePointFocused(state, commands);
     case 'obstructionFocused':
       return chooseObstructionFocused(state, commands);
+    case 'planAhead':
+      return choosePlanAhead(state, commands);
   }
 }

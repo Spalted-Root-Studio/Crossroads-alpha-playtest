@@ -14,7 +14,7 @@ export interface CharacterDef {
 
 export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'restrain' | 'vault';
 
-export const BOT_STRATEGIES = ['hybrid', 'pointFocused', 'obstructionFocused'] as const;
+export const BOT_STRATEGIES = ['hybrid', 'pointFocused', 'obstructionFocused', 'planAhead'] as const;
 export type BotStrategy = (typeof BOT_STRATEGIES)[number];
 
 export type PlayerSeat =
