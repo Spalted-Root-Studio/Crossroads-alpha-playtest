@@ -21,6 +21,8 @@ import {
   type Command,
   type GameConfig,
   type GameState,
+  type HistoryCommand,
+  type LogEntry,
   type Pos,
   type PlayerSeat,
 } from '../engine';
@@ -30,8 +32,10 @@ import { characterTokenArt } from './token-art';
 import { buildGameReport } from '../simulation/report';
 import {
   applyCommand,
+  commandHistorySteps,
   deserializeReplay,
   redoSession,
+  seekSession,
   serializeReplay,
   stepBot,
   startSession,
@@ -44,7 +48,7 @@ import './hero-reference.css';
 type BoardCommandType = 'move' | 'dash' | 'bonusMove';
 type BoardMode = BoardCommandType | 'action';
 type ActionCommand = Extract<Command, { type: 'action' }>;
-type LearningPanelName = 'tutorial' | 'rules';
+type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history';
 type CharacterDefinition = GameConfig['characters'][number];
 type BoardSelection =
   | { kind: 'command'; command: Command; label: string; style: 'placement' | 'movement' | 'target' }
@@ -281,6 +285,11 @@ function commandLabel(state: GameState, command: Command): string {
     case 'skipRestore':
       return 'Skip Restore';
   }
+}
+
+function historyCommandLabel(state: GameState, historyCommand: HistoryCommand): string {
+  if (historyCommand.type !== 'botDecision') return commandLabel(state, historyCommand);
+  return `${botStrategyName(historyCommand.strategy)} bot · ${commandLabel(state, historyCommand.command)}`;
 }
 
 function boardModes(commands: Command[]): BoardMode[] {
@@ -1031,9 +1040,9 @@ function renderPromptDetail(state: GameState, commands: Command[]): string {
   </section>`;
 }
 
-function renderScores(state: GameState): string {
-  return `<section class="card score-card" aria-labelledby="scores-title">
-    <h3 id="scores-title">Scores</h3>
+function renderScores(state: GameState, headingId = 'scores-title'): string {
+  return `<section class="card score-card" aria-labelledby="${headingId}">
+    <h3 id="${headingId}">Scores</h3>
     <div class="table-scroll"><table>
       <thead><tr><th>Player</th><th>Points</th><th>Cards</th></tr></thead>
       <tbody>${state.players
@@ -1159,25 +1168,42 @@ function renderCharacterInfo(state: GameState): string {
 }
 
 function renderDiceTray(state: GameState): string {
-  let latest = undefined;
-  for (let index = state.log.length - 1; index >= 0; index--) {
-    if (state.log[index]?.type === 'check') {
-      latest = state.log[index];
-      break;
+  const checks = state.log.filter((entry) => entry.type === 'check');
+  const latest = checks.at(-1);
+  const summary = (entry: LogEntry): string => {
+    const data = entry.data ?? {};
+    const roll = typeof data.roll === 'number' ? data.roll : null;
+    const modifier = typeof data.modifier === 'number' ? data.modifier : null;
+    const total = typeof data.total === 'number' ? data.total : null;
+    const dc = typeof data.dc === 'number' ? data.dc : null;
+    const name = typeof data.checkName === 'string' ? data.checkName : 'Check';
+    const outcome =
+      roll === 1
+        ? 'Critical failure'
+        : roll === 20
+          ? 'Critical success'
+          : total !== null && dc !== null
+            ? total >= dc
+              ? 'Success'
+              : 'Failure'
+            : 'Outcome unavailable';
+    if (roll === null || modifier === null || total === null || dc === null) {
+      return `${name}: ${entry.text}`;
     }
-  }
-  const roll = latest?.data?.roll;
-  const dc = latest?.data?.dc;
-  const modifier = latest?.data?.modifier;
-  const total = latest?.data?.total;
+    return `${name}: d20 ${roll} ${modifier >= 0 ? '+' : ''}${modifier} = ${total}; DC ${dc} · ${outcome}`;
+  };
+  const recent = checks.slice(-4).reverse();
   const result = latest
     ? `<div class="dice-tray-result">
-        <div class="dice-tray-die" aria-hidden="true">${typeof roll === 'number' ? roll : '—'}</div>
-        <div><strong>${typeof roll === 'number' ? `d20: ${roll}${typeof modifier === 'number' && modifier !== 0 ? ` ${modifier} = ${total}` : ''}` : 'Roll unavailable'} · ${typeof dc === 'number' ? `DC ${dc}` : 'DC unavailable'}</strong><p>${escapeHtml(latest.text)}</p></div>
+        <div class="dice-tray-die" aria-hidden="true">${typeof latest.data?.roll === 'number' ? latest.data.roll : '—'}</div>
+        <div><strong>${escapeHtml(summary(latest))}</strong><p>${escapeHtml(latest.text)}</p></div>
       </div>`
     : '<p>No ability check yet.</p>';
   return `<section class="card dice-tray" aria-labelledby="dice-tray-title">
     <h3 id="dice-tray-title">Latest d20 check</h3><div role="status" aria-live="polite" aria-atomic="true">${result}</div>
+    ${recent.length ? `<div class="recent-rolls"><h4>Recent checks</h4><ol>${recent
+      .map((entry) => `<li>${escapeHtml(summary(entry))}</li>`)
+      .join('')}</ol></div>` : ''}
   </section>`;
 }
 
@@ -1202,12 +1228,12 @@ function renderStacksAndBarriers(state: GameState): string {
   </section>`;
 }
 
-function renderResult(state: GameState): string {
+function renderResult(state: GameState, idPrefix = ''): string {
   if (!state.result) return '';
   const report = buildGameReport(state, {
     gameNumber: 1,
     status: 'completed',
-    commandCount: session?.commands.length ?? 0,
+    commandCount: session?.cursor ?? 0,
   });
   const winners = report.contestants.filter((contestant) => contestant.winner);
   const headline =
@@ -1270,9 +1296,9 @@ function renderResult(state: GameState): string {
       return `<tr><th scope="row">${escapeHtml(characterName(state, attackerId))}</th>${cells}</tr>`;
     })
     .join('');
-  return `<section class="result-card" aria-labelledby="result-title">
+  return `<section class="result-card" aria-labelledby="${idPrefix}result-title">
     <div class="eyebrow">Game complete</div>
-    <h3 id="result-title">${escapeHtml(headline)}</h3>
+    <h3 id="${idPrefix}result-title">${escapeHtml(headline)}</h3>
     <p>${escapeHtml(report.ending.reasonDescription)}</p>
     <p class="game-report-outcome">${escapeHtml(report.ending.outcomeDetail)}</p>
     <h4>Contestant turns and estimated time</h4>
@@ -1320,7 +1346,7 @@ function renderLog(state: GameState): string {
     .join('');
   return `<section class="card log-card" aria-labelledby="log-title">
     <div class="log-heading"><h3 id="log-title">Event log</h3><span>${state.log.length} ${state.log.length === 1 ? 'event' : 'events'}</span></div>
-    <ol class="event-log" aria-live="polite">${entries}</ol>
+    <ol class="event-log">${entries}</ol>
   </section>`;
 }
 
@@ -1428,7 +1454,14 @@ function announceSelectedHero(state: GameState, id: string): void {
 function renderLearningPanel(): string {
   if (!activeLearningPanel) return '';
 
-  const title = activeLearningPanel === 'tutorial' ? 'Tutorial' : 'Rules';
+  const details: Record<LearningPanelName, { title: string; eyebrow: string }> = {
+    tutorial: { title: 'Tutorial', eyebrow: 'Optional guide' },
+    rules: { title: 'Rules', eyebrow: 'Pinned rules reference' },
+    stats: { title: 'Stats', eyebrow: 'Live scores and game report' },
+    replay: { title: 'Replay', eyebrow: 'Browse deterministic command history' },
+    history: { title: 'History', eyebrow: 'Events and command cursor' },
+  };
+  const { title, eyebrow } = details[activeLearningPanel];
   const content = activeLearningPanel === 'tutorial'
     ? `<ol class="learning-steps">
         <li><h3>Set up</h3><p>Choose the seats, character-selection method, and Core-only or Mixed pool in setup, then start the game. This guide and the Rules reference are available before play.</p></li>
@@ -1436,7 +1469,8 @@ function renderLearningPanel(): string {
         <li><h3>Choose highlighted options</h3><p>Highlighted board destinations and targets are the engine-generated legal choices for the current decision. Select one of those choices; the highlights update as the game advances.</p></li>
         <li><h3>Finish a turn</h3><p>Complete the required choices and use any turn-completion control offered in Game controls. The prompt advances when the activation is complete; optional choices can be taken or skipped using the offered controls.</p></li>
       </ol>`
-    : `<p class="rules-revision"><strong>Pinned rulebook source:</strong> ${escapeHtml(RULEBOOK.path)} · commit <code>${escapeHtml(RULEBOOK.commit)}</code></p>
+    : activeLearningPanel === 'rules'
+      ? `<p class="rules-revision"><strong>Pinned rulebook source:</strong> ${escapeHtml(RULEBOOK.path)} · commit <code>${escapeHtml(RULEBOOK.commit)}</code></p>
         <p class="rules-version"><strong>Current ruleset:</strong> ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} <span class="experimental-label">Experimental playtest rules</span></p>
         <p>The pinned rulebook is the baseline. These versioned experimental amendments are the current playtest differences:</p>
         <ul class="experimental-amendments">${PLAYTEST_RULESET.amendments
@@ -1455,12 +1489,59 @@ function renderLearningPanel(): string {
             .sort((left, right) => left.name.localeCompare(right.name))
             .map(({ name, description }) => `<li><strong>${escapeHtml(name)}:</strong> ${escapeHtml(description)}</li>`)
             .join('')}</ul>
-        </details>`;
+        </details>`
+      : activeLearningPanel === 'stats'
+        ? !session
+          ? '<p class="empty-note">Start or load a game to view live scores and its completed-game report.</p>'
+          : `<div class="stats-panel">
+              ${renderScores(session.state, 'stats-scores-title')}
+              ${renderResult(session.state, 'stats-') || '<p class="empty-note">The completed-game report will appear here when the game ends.</p>'}
+            </div>`
+        : activeLearningPanel === 'replay'
+          ? !session
+            ? '<p class="empty-note">Start or import a replay to browse its command history.</p>'
+            : `<div class="replay-panel">
+                <p>Browse this versioned replay with the command slider or step controls. Use the existing Export replay and Import replay controls to save or load a replay file.</p>
+                <label class="replay-cursor-label" for="replay-cursor">Replay position</label>
+                <input id="replay-cursor" type="range" min="0" max="${Math.max(session.commands.length, 1)}" value="${session.cursor}" aria-valuetext="Command ${session.cursor} of ${session.commands.length}" ${session.commands.length === 0 ? 'disabled' : ''} />
+                <output class="replay-cursor-output" for="replay-cursor">Command ${session.cursor} of ${session.commands.length}${session.cursor > 0 ? ` · ${escapeHtml(historyCommandLabel(session.state, session.commands[session.cursor - 1]!))}` : ' · starting state'}</output>
+                <div class="replay-step-controls">
+                  <button id="replay-back" type="button" class="toolbar-button" data-ui-action="replay-back" ${session.cursor === 0 ? 'disabled' : ''}>Previous command</button>
+                  <button id="replay-next" type="button" class="toolbar-button" data-ui-action="replay-next" ${session.cursor >= session.commands.length ? 'disabled' : ''}>Next command</button>
+                </div>
+              </div>`
+          : !session
+            ? '<p class="empty-note">Start or load a game to browse its event and command history.</p>'
+            : `<div class="history-panel">
+                <p>Select a command to move the existing history cursor. Events shown under each command come from deterministic engine replay.</p>
+                <ol class="history-command-list" aria-label="Command and event history">
+                  <li class="history-step ${session.cursor === 0 ? 'is-current' : ''}">
+                    <button id="history-entry-0" type="button" data-history-cursor="0" ${session.cursor === 0 ? 'aria-current="step"' : ''}>
+                      <strong>Starting state</strong><span>Command cursor 0</span>
+                    </button>
+                  </li>
+                  ${commandHistorySteps(session)
+                    .map((step) => {
+                      const command = session!.commands[step.cursor - 1]!;
+                      const current = session!.cursor === step.cursor;
+                      const eventSummary = step.events.length
+                        ? step.events.map((entry) => entry.text).join(' · ')
+                        : 'No engine event was recorded for this command.';
+                      return `<li class="history-step ${current ? 'is-current' : ''}">
+                        <button id="history-entry-${step.cursor}" type="button" data-history-cursor="${step.cursor}" ${current ? 'aria-current="step"' : ''}>
+                          <strong>Command ${step.cursor} · ${escapeHtml(historyCommandLabel(session!.state, command))}</strong>
+                          <span class="history-event-summary">${escapeHtml(eventSummary)}</span>
+                        </button>
+                      </li>`;
+                    })
+                    .join('')}
+                </ol>
+              </div>`;
 
   return `<section class="card learning-panel" id="learning-panel" role="region" aria-labelledby="learning-panel-title">
     <header class="learning-panel-heading">
       <div>
-        <div class="eyebrow">${activeLearningPanel === 'tutorial' ? 'Optional guide' : 'Pinned rules reference'}</div>
+        <div class="eyebrow">${escapeHtml(eyebrow)}</div>
         <h2 id="learning-panel-title" tabindex="-1">${title}</h2>
       </div>
       <button type="button" class="toolbar-button" data-learning-action="close" aria-label="Close ${title}">Close</button>
@@ -1553,8 +1634,11 @@ function render(options: { focus?: string } = {}): void {
   boardPositionsForRender = new Map();
   boardSegmentsForRender = new Map();
   const toolbar = `<div class="toolbar" role="toolbar" aria-label="Game, learning, history, and save controls">
-    <button id="toolbar-tutorial" type="button" class="toolbar-button" data-learning-action="tutorial" aria-expanded="${activeLearningPanel === 'tutorial'}">Tutorial</button>
-    <button id="toolbar-rules" type="button" class="toolbar-button" data-learning-action="rules" aria-expanded="${activeLearningPanel === 'rules'}">Rules</button>
+    <button id="toolbar-tutorial" type="button" class="toolbar-button" data-learning-action="tutorial" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'tutorial'}">Tutorial</button>
+    <button id="toolbar-rules" type="button" class="toolbar-button" data-learning-action="rules" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'rules'}">Rules</button>
+    <button id="toolbar-stats" type="button" class="toolbar-button" data-learning-action="stats" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'stats'}">Stats</button>
+    <button id="toolbar-replay" type="button" class="toolbar-button" data-learning-action="replay" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'replay'}">Replay</button>
+    <button id="toolbar-history" type="button" class="toolbar-button" data-learning-action="history" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'history'}">History</button>
     <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
     <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
     <button type="button" class="toolbar-button" data-ui-action="save" ${!session ? 'disabled' : ''}>Save in browser</button>
@@ -1730,6 +1814,14 @@ function executeUiAction(action: string): void {
         setFeedback('status', 'Undid the last game command.');
         render({ focus: '#turn-prompt' });
         return;
+      case 'replay-back':
+        if (!session) throw new Error('Start or import a replay before browsing its history.');
+        seekReplayCursor(session.cursor - 1, '#replay-back');
+        return;
+      case 'replay-next':
+        if (!session) throw new Error('Start or import a replay before browsing its history.');
+        seekReplayCursor(session.cursor + 1, '#replay-next');
+        return;
       case 'redo':
         if (!session) return;
         clearBotTimer();
@@ -1811,6 +1903,21 @@ function executeUiAction(action: string): void {
   }
 }
 
+function seekReplayCursor(cursor: number, focus: string): void {
+  try {
+    if (!session) throw new Error('Start or import a replay before browsing its history.');
+    clearBotTimer();
+    autoplayBots = false;
+    session = seekSession(session, cursor);
+    resetBoardSelection();
+    render({ focus });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'The replay could not seek to that command.';
+    setFeedback('error', message);
+    render({ focus: '#feedback' });
+  }
+}
+
 function chooseBoardSelection(selection: BoardSelection): void {
   if (selection.kind === 'command') {
     performCommand(selection.command);
@@ -1876,6 +1983,10 @@ app.addEventListener('change', (event) => {
     if (countInput) countInput.max = (target as HTMLSelectElement).value === 'coreOnly' ? '10' : '12';
     return;
   }
+  if (target.id === 'replay-cursor') {
+    seekReplayCursor((target as HTMLInputElement).valueAsNumber, '#replay-cursor');
+    return;
+  }
   if (target.id === 'replay-file') void importReplayFile(target as HTMLInputElement);
 });
 
@@ -1895,6 +2006,11 @@ app.addEventListener('click', (event) => {
   if (commandElement) {
     const command = commandIds.get(Number(commandElement.dataset.commandIndex));
     if (command) performCommand(command);
+    return;
+  }
+  const historyEntry = target.closest<HTMLElement>('[data-history-cursor]');
+  if (historyEntry?.dataset.historyCursor !== undefined) {
+    seekReplayCursor(Number(historyEntry.dataset.historyCursor), `#${historyEntry.id}`);
     return;
   }
   const uiAction = target.closest<HTMLElement>('[data-ui-action]');
@@ -1988,11 +2104,16 @@ app.addEventListener('click', (event) => {
     render({ focus: `#toolbar-${closingPanel}` });
     return;
   }
-  if (action !== 'tutorial' && action !== 'rules') return;
+  if (!['tutorial', 'rules', 'stats', 'replay', 'history'].includes(action)) return;
 
-  activeLearningPanel = activeLearningPanel === action ? null : action;
+  const panel = action as LearningPanelName;
+  if (panel === 'replay' || panel === 'history') {
+    clearBotTimer();
+    autoplayBots = false;
+  }
+  activeLearningPanel = activeLearningPanel === panel ? null : panel;
   render({
-    focus: activeLearningPanel ? '#learning-panel-title' : `#toolbar-${action}`,
+    focus: activeLearningPanel ? '#learning-panel-title' : `#toolbar-${panel}`,
   });
 });
 

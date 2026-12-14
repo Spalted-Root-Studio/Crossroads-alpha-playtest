@@ -17,6 +17,7 @@ import {
   type GameConfig,
   type GameState,
   type HistoryCommand,
+  type LogEntry,
   type PlayerSeat,
 } from '../engine';
 import { clone } from '../engine/clone';
@@ -48,6 +49,12 @@ export interface GameSession {
   /** Number of commands currently applied; later commands are retained for redo. */
   cursor: number;
   state: GameState;
+}
+
+export interface CommandHistoryStep {
+  cursor: number;
+  command: HistoryCommand;
+  events: LogEntry[];
 }
 
 interface ReplayFile {
@@ -124,7 +131,18 @@ export function stepBot(session: GameSession): GameSession {
 
 export function undoSession(session: GameSession): GameSession {
   if (session.cursor === 0) throw new Error('There is no command to undo.');
-  const cursor = session.cursor - 1;
+  return seekSession(session, session.cursor - 1);
+}
+
+export function redoSession(session: GameSession): GameSession {
+  if (session.cursor >= session.commands.length) throw new Error('There is no command to redo.');
+  return seekSession(session, session.cursor + 1);
+}
+
+export function seekSession(session: GameSession, cursor: number): GameSession {
+  if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > session.commands.length) {
+    throw new Error(`The history cursor must be an integer from 0 to ${session.commands.length}.`);
+  }
   return {
     ...session,
     cursor,
@@ -132,14 +150,16 @@ export function undoSession(session: GameSession): GameSession {
   };
 }
 
-export function redoSession(session: GameSession): GameSession {
-  if (session.cursor >= session.commands.length) throw new Error('There is no command to redo.');
-  const cursor = session.cursor + 1;
-  return {
-    ...session,
-    cursor,
-    state: replay(session.config, session.commands.slice(0, cursor)),
-  };
+export function commandHistorySteps(session: GameSession): CommandHistoryStep[] {
+  let state = createGame(session.config);
+  return session.commands.map((command, index) => {
+    const result =
+      command.type === 'botDecision'
+        ? applyEngineBotDecision(state, command)
+        : applyEngine(state, command);
+    state = result.state;
+    return { cursor: index + 1, command, events: result.events };
+  });
 }
 
 export function serializeReplay(session: GameSession): string {

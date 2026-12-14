@@ -153,6 +153,12 @@ select:focus-visible,
   background: rgb(255 255 255 / 15%);
 }
 
+.toolbar [data-learning-action][aria-expanded='true'] {
+  border-color: #ffe294;
+  color: #ffe294;
+  background: rgb(255 226 148 / 10%);
+}
+
 .toolbar-button:focus-visible {
   outline-color: #ffe294;
 }

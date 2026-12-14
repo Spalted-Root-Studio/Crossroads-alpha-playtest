@@ -279,6 +279,125 @@
   cursor: pointer;
 }
 
+.recent-rolls {
+  margin-top: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid #e6deca;
+}
+
+.recent-rolls h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.75rem;
+}
+
+.recent-rolls ol {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding-left: 1.15rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.stats-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.stats-panel .result-card {
+  margin: 0;
+}
+
+.replay-panel,
+.history-panel {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.replay-panel > p,
+.history-panel > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.replay-cursor-label {
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+#replay-cursor {
+  width: 100%;
+  accent-color: var(--forest);
+}
+
+.replay-cursor-output {
+  color: var(--muted);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.replay-step-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.replay-step-controls .toolbar-button {
+  border-color: #8c9f91;
+  color: #294d3a;
+  background: #f7faf6;
+}
+
+.replay-step-controls .toolbar-button:disabled {
+  color: #737d75;
+  background: #eeefea;
+}
+
+.history-command-list {
+  display: grid;
+  max-height: 24rem;
+  gap: 0.35rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.15rem;
+  list-style: none;
+}
+
+.history-step button {
+  display: grid;
+  width: 100%;
+  gap: 0.25rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #d6d3c7;
+  border-radius: 0.45rem;
+  color: #35443a;
+  background: #fffefa;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-step button:hover {
+  background: #f4f1e7;
+}
+
+.history-step.is-current button {
+  border-inline-start: 4px solid var(--gold);
+  background: #fff6db;
+}
+
+.history-step strong {
+  font-size: 0.76rem;
+}
+
+.history-event-summary {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 480px) {
   .hero-notebook-heading {
     grid-template-columns: minmax(5rem, 0.65fr) minmax(0, 1fr);
