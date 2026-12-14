@@ -12,12 +12,12 @@ import {
   PLAYTEST_RULESET,
   RULEBOOK,
   legalCommands,
-  restReservationOwner,
   seatForPlayer,
   segEnds,
   xy,
   type BotStrategy,
   type Card,
+  type CharacterStatus,
   type Command,
   type GameConfig,
   type GameState,
@@ -25,6 +25,7 @@ import {
   type PlayerSeat,
 } from '../engine';
 import { cardView } from './card-view';
+import { heroReferenceForId, type HeroArchetype, type HeroReference } from './hero-reference';
 import { characterTokenArt } from './token-art';
 import { buildGameReport } from '../simulation/report';
 import {
@@ -38,10 +39,13 @@ import {
   type GameSession,
 } from './session';
 import './styles.css';
+import './hero-reference.css';
 
 type BoardCommandType = 'move' | 'dash' | 'bonusMove';
 type BoardMode = BoardCommandType | 'action';
 type ActionCommand = Extract<Command, { type: 'action' }>;
+type LearningPanelName = 'tutorial' | 'rules';
+type CharacterDefinition = GameConfig['characters'][number];
 type BoardSelection =
   | { kind: 'command'; command: Command; label: string; style: 'placement' | 'movement' | 'target' }
   | { kind: 'action-character'; characterId: string; label: string; style: 'target' }
@@ -87,6 +91,7 @@ let feedback: { kind: 'status' | 'error'; text: string } | null = null;
 let autoplayBots = false;
 let botSpeedMs = 400;
 let botTimer: number | null = null;
+let activeLearningPanel: LearningPanelName | null = null;
 
 function escapeHtml(value: string): string {
   return value
@@ -1041,23 +1046,71 @@ function renderScores(state: GameState): string {
   </section>`;
 }
 
+function actionCheckLabel(definition: CharacterDefinition): string {
+  if (!definition.action) return 'Passive only';
+  if (definition.dc === undefined) return definition.action === 'shift' ? 'Variable DC' : 'No Check';
+  return `DC ${definition.dc}`;
+}
+
+function renderHeroTokenBadge(name: string, status: CharacterStatus = 'ready'): string {
+  const art = characterTokenArt(name, status);
+  if (!art) throw new Error(`Missing canonical wooden token art for "${name}".`);
+  return `<svg class="hero-token-badge" viewBox="0 0 44 44" aria-hidden="true">
+    <circle cx="22" cy="22" r="20" fill="${art.fill}" stroke="${art.edge}" stroke-width="2" />
+    <svg x="0" y="0" width="44" height="44" viewBox="${escapeHtml(art.viewBox)}" aria-hidden="true">
+      <image href="${escapeHtml(art.href)}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" filter="url(#${escapeHtml(art.filterId)})" />
+    </svg>
+  </svg>`;
+}
+
+function renderHeroArchetypes(reference: HeroReference): string {
+  if (reference.archetype) {
+    return `<span class="hero-pennant hero-pennant-${reference.archetype.toLowerCase()}">${escapeHtml(reference.archetype)}</span>`;
+  }
+  const archetypes = reference.archetypes;
+  if (!archetypes?.length) throw new Error(`Missing archetype presentation for "${reference.name}".`);
+  return `<span class="hero-pennant hero-pennant-all">
+    <strong>ALL</strong>
+    <span class="hero-archetype-list">${archetypes
+      .map((archetype) => `<span class="hero-archetype-pill hero-archetype-${archetype.toLowerCase()}">${escapeHtml(archetype)}</span>`)
+      .join('')}</span>
+  </span>`;
+}
+
 function renderCharacterStatus(state: GameState): string {
-  return `<section class="card status-card" aria-labelledby="characters-title">
-    <h3 id="characters-title">Shared characters</h3>
-    <ul class="character-status-list">${state.characterOrder
+  return `<section class="card status-card hero-roster-card" aria-labelledby="characters-title">
+    <h3 id="characters-title">Shared Heroes</h3>
+    <ul class="hero-roster-list">${state.characterOrder
       .map((id) => {
         const character = state.characters[id]!;
+        const definition = state.config.characters.find((candidate) => candidate.id === id);
+        if (!definition) throw new Error(`Missing configured Hero "${id}" in the shared roster.`);
+        const reference = heroReferenceForId(id);
         const position = character.pos === null ? 'not on board' : coordinateLabel(character.pos);
-        const action = state.config.characters.find((definition) => definition.id === id)?.action;
-        const detail = action ? `Action: ${actionDisplayName(action)}` : 'Passive character';
-        const reservationOwner = restReservationOwner(state, id);
-        const reservation = reservationOwner === undefined
-          ? ''
-          : `Reserved for ${playerLabel(state, reservationOwner)}’s next turn`;
-        return `<li class="status-row status-${character.status}${reservation ? ' is-reserved' : ''}">
-          <span class="status-indicator" aria-hidden="true">${character.status === 'ready' ? 'R' : character.status === 'exhausted' ? 'E' : '×'}</span>
-          <span class="status-character"><button type="button" class="character-info-button" data-inspect-character="${escapeHtml(id)}" aria-label="View ${escapeHtml(characterName(state, id))} details" aria-pressed="${inspectedCharacterId === id}">${escapeHtml(characterName(state, id))}</button><small>${escapeHtml(detail)}</small>${reservation ? `<small class="reservation-state">${escapeHtml(reservation)}</small>` : ''}</span>
-          <span class="status-location">${escapeHtml(character.status)} · ${position}</span>
+        const status = character.status.toUpperCase();
+        const actionLabel = definition.action
+          ? `Action ${actionCheckLabel(definition)}`
+          : `Passive ${reference.ability}`;
+        const dashDc = dashDifficultyClass(state, id);
+        return `<li class="hero-roster-item status-${character.status} hero-tier-${reference.tier.toLowerCase()}">
+          <button
+            type="button"
+            class="hero-roster-select"
+            id="hero-roster-${escapeHtml(id)}"
+            data-inspect-character="${escapeHtml(id)}"
+            aria-pressed="${inspectedCharacterId === id}"
+            aria-label="Select ${escapeHtml(reference.name)}, ${escapeHtml(reference.tier)}. ${escapeHtml(actionLabel)}. Dash DC ${dashDc}. Status ${status}."
+          >
+            <span class="hero-roster-token">${renderHeroTokenBadge(reference.name, character.status)}</span>
+            <span class="hero-roster-copy">
+              <span class="hero-roster-name">${escapeHtml(reference.name)}</span>
+              <span class="hero-roster-tier">${escapeHtml(reference.tier)} · ${escapeHtml(reference.role)}</span>
+              <span class="hero-roster-check">${escapeHtml(actionLabel)}</span>
+              <span class="hero-roster-check">Dash DC ${dashDc}</span>
+              <span class="hero-status-label" aria-label="Status: ${status}">${status}</span>
+            </span>
+          </button>
+          <span class="hero-roster-position">${status} · ${escapeHtml(position)}</span>
         </li>`;
       })
       .join('')}</ul>
@@ -1068,34 +1121,37 @@ function renderCharacterInfo(state: GameState): string {
   const definition = state.config.characters.find((character) => character.id === inspectedCharacterId);
   if (!definition) {
     return `<section class="card character-info-card" id="character-info" tabindex="-1" aria-live="polite">
-      <h3>Character details</h3><p>Select a character token or name to see its abilities.</p>
+      <h3>Hero notebook</h3><p>Select a Hero from the shared roster to view its reference card.</p>
     </section>`;
   }
+  const reference = heroReferenceForId(definition.id);
   const character = state.characters[definition.id];
   const position = character?.pos === null || character?.pos === undefined ? 'not on board' : coordinateLabel(character.pos);
-  const action = definition.action ? ACTION_REFERENCE[definition.action] : undefined;
-  const actionText = action?.description;
-  const actionBlock = definition.action
-    ? `<div class="ability-reference"><strong>Action: ${escapeHtml(action?.name ?? definition.action)}${definition.dc === undefined ? (definition.action === 'shift' ? ' · DC variable' : '') : ` · DC ${definition.dc}`}</strong><p>${escapeHtml(actionText ?? 'No reference is available for this Action.')}</p></div>`
-    : '';
-  const passiveBlocks = (definition.passives ?? [])
-    .map((passive) => {
-      const reference = PASSIVE_REFERENCE[passive];
-      return `<div class="ability-reference"><strong>Passive: ${escapeHtml(reference.name)}</strong><p>${escapeHtml(reference.description)}</p></div>`;
-    })
-    .join('');
-  const dashDc = definition.dc ?? 10;
-  const strideDash = definition.passives?.includes('stride') ?? false;
-  const dashBlock = `<div class="ability-reference"><strong>Dash check · DC ${dashDc}</strong><p>Choose a destination before rolling; a failed check forfeits the Dash.${strideDash ? ' Stride can enhance only Dash.' : ''}</p></div>`;
-  const reservationOwner = restReservationOwner(state, definition.id);
-  const reservationBlock = reservationOwner === undefined
-    ? ''
-    : `<p class="character-info-reservation">${escapeHtml(`Reserved for ${playerLabel(state, reservationOwner)}’s next turn.`)}</p>`;
-  return `<section class="card character-info-card" id="character-info" tabindex="-1" aria-live="polite">
-    <div class="eyebrow">Character details</div>
-    <h3>${escapeHtml(definition.name)}</h3>
-    <p class="character-info-status">${escapeHtml(character?.status ?? 'unknown')} · ${position}</p>
-    ${reservationBlock}${actionBlock}${passiveBlocks}${dashBlock}
+  const status = character?.status ?? 'unknown';
+  return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}" id="character-info" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
+    <div class="hero-notebook-heading">
+      <div class="hero-portrait-frame">
+        <img class="hero-portrait" src="${escapeHtml(reference.portraitUrl)}" alt="${escapeHtml(`${reference.name} pencil portrait`)}" />
+        ${renderHeroTokenBadge(reference.name)}
+      </div>
+      <div class="hero-notebook-identity">
+        <div class="eyebrow">Hero reference</div>
+        <h3 id="character-info-title">${escapeHtml(reference.name)}</h3>
+        <span class="hero-tier-label">${escapeHtml(reference.tier)}</span>
+        <span class="hero-role-label">Role: ${escapeHtml(reference.role)}</span>
+      </div>
+    </div>
+    <div class="hero-category-row">
+      <span class="hero-category-label">Archetype</span>
+      ${renderHeroArchetypes(reference)}
+    </div>
+    <div class="hero-ability-heading">
+      <span class="hero-ability-kind">${escapeHtml(reference.kind)}</span>
+      <strong>${escapeHtml(reference.ability)}</strong>
+      <span class="hero-printed-dc">${escapeHtml(reference.dc)}</span>
+    </div>
+    <p class="hero-rules-reminder">${escapeHtml(reference.reminder)}</p>
+    <p class="hero-live-state"><strong>${escapeHtml(status.toUpperCase())}</strong> · ${escapeHtml(position)}</p>
   </section>`;
 }
 
@@ -1298,8 +1354,9 @@ function boardInstruction(state: GameState, commands: Command[]): string {
 
 function renderGame(): string {
   const state = session!.state;
-  if (inspectedCharacterId && !state.config.characters.some((character) => character.id === inspectedCharacterId)) {
-    inspectedCharacterId = null;
+  if (!inspectedCharacterId || !state.config.characters.some((character) => character.id === inspectedCharacterId)) {
+    inspectedCharacterId = state.config.characters[0]?.id ?? null;
+    if (inspectedCharacterId) announceSelectedHero(state, inspectedCharacterId);
   }
   commandsForRender = legalCommands(state);
   const botTurn =
@@ -1341,6 +1398,64 @@ function renderGame(): string {
       ${renderLog(state)}
     </aside>
   </main>`;
+}
+
+function announceSelectedHero(state: GameState, id: string): void {
+  const definition = state.config.characters.find((character) => character.id === id);
+  if (!definition) throw new Error(`Cannot announce unconfigured Hero "${id}".`);
+  const reference = heroReferenceForId(id);
+  const character = state.characters[id];
+  if (!character) throw new Error(`Cannot announce missing Hero state "${id}".`);
+  const announcement = document.querySelector<HTMLElement>('#hero-selection-announcement');
+  if (!announcement) throw new Error('The Hero selection announcement region is missing.');
+  const action = definition.action
+    ? `Action ${actionCheckLabel(definition)}`
+    : `Passive ${reference.ability}`;
+  announcement.textContent = `Selected ${reference.name}, ${reference.tier}. ${action}. Dash DC ${dashDifficultyClass(state, id)}. Status ${character.status.toUpperCase()}.`;
+}
+
+function renderLearningPanel(): string {
+  if (!activeLearningPanel) return '';
+
+  const title = activeLearningPanel === 'tutorial' ? 'Tutorial' : 'Rules';
+  const content = activeLearningPanel === 'tutorial'
+    ? `<ol class="learning-steps">
+        <li><h3>Set up</h3><p>Choose the seats, character-selection method, and Core-only or Mixed pool in setup, then start the game. This guide and the Rules reference are available before play.</p></li>
+        <li><h3>Follow the turn prompt</h3><p>The active prompt names the current phase and the next decision. Use it together with the controls in Game controls.</p></li>
+        <li><h3>Choose highlighted options</h3><p>Highlighted board destinations and targets are the engine-generated legal choices for the current decision. Select one of those choices; the highlights update as the game advances.</p></li>
+        <li><h3>Finish a turn</h3><p>Complete the required choices and use any turn-completion control offered in Game controls. The prompt advances when the activation is complete; optional choices can be taken or skipped using the offered controls.</p></li>
+      </ol>`
+    : `<p class="rules-revision"><strong>Pinned rulebook source:</strong> ${escapeHtml(RULEBOOK.path)} · commit <code>${escapeHtml(RULEBOOK.commit)}</code></p>
+        <p class="rules-version"><strong>Current ruleset:</strong> ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} <span class="experimental-label">Experimental playtest rules</span></p>
+        <p>The pinned rulebook is the baseline. These versioned experimental amendments are the current playtest differences:</p>
+        <ul class="experimental-amendments">${PLAYTEST_RULESET.amendments
+          .map(({ description }) => `<li>${escapeHtml(description)}</li>`)
+          .join('')}</ul>
+        <details class="rules-reference-details">
+          <summary>Action reference</summary>
+          <ul>${Object.values(ACTION_REFERENCE)
+            .sort((left, right) => left.name.localeCompare(right.name))
+            .map(({ name, description }) => `<li><strong>${escapeHtml(name)}:</strong> ${escapeHtml(description)}</li>`)
+            .join('')}</ul>
+        </details>
+        <details class="rules-reference-details">
+          <summary>Passive reference</summary>
+          <ul>${Object.values(PASSIVE_REFERENCE)
+            .sort((left, right) => left.name.localeCompare(right.name))
+            .map(({ name, description }) => `<li><strong>${escapeHtml(name)}:</strong> ${escapeHtml(description)}</li>`)
+            .join('')}</ul>
+        </details>`;
+
+  return `<section class="card learning-panel" id="learning-panel" role="region" aria-labelledby="learning-panel-title">
+    <header class="learning-panel-heading">
+      <div>
+        <div class="eyebrow">${activeLearningPanel === 'tutorial' ? 'Optional guide' : 'Pinned rules reference'}</div>
+        <h2 id="learning-panel-title" tabindex="-1">${title}</h2>
+      </div>
+      <button type="button" class="toolbar-button" data-learning-action="close" aria-label="Close ${title}">Close</button>
+    </header>
+    ${content}
+  </section>`;
 }
 
 function botControlsMarkup(): string {
@@ -1426,7 +1541,9 @@ function render(options: { focus?: string } = {}): void {
   commandsForRender = [];
   boardPositionsForRender = new Map();
   boardSegmentsForRender = new Map();
-  const toolbar = `<div class="toolbar" role="toolbar" aria-label="Game history and save controls">
+  const toolbar = `<div class="toolbar" role="toolbar" aria-label="Game, learning, history, and save controls">
+    <button id="toolbar-tutorial" type="button" class="toolbar-button" data-learning-action="tutorial" aria-expanded="${activeLearningPanel === 'tutorial'}">Tutorial</button>
+    <button id="toolbar-rules" type="button" class="toolbar-button" data-learning-action="rules" aria-expanded="${activeLearningPanel === 'rules'}">Rules</button>
     <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
     <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
     <button type="button" class="toolbar-button" data-ui-action="save" ${!session ? 'disabled' : ''}>Save in browser</button>
@@ -1447,6 +1564,7 @@ function render(options: { focus?: string } = {}): void {
       </div>
       ${toolbar}
     </header>
+    ${renderLearningPanel()}
     <aside class="playtest-amendment-notice" role="note" aria-label="Experimental playtest rules">
       <p><strong>Experimental playtest ruleset ${escapeHtml(PLAYTEST_RULESET.version)}.</strong> ${PLAYTEST_RULESET.amendments.map(({ description }) => escapeHtml(description)).join(' ')}</p>
     </aside>
@@ -1471,6 +1589,7 @@ function resetBoardSelection(): void {
 
 function performCommand(command: Command): void {
   if (!session) return;
+  const previousInspectedCharacterId = inspectedCharacterId;
   let selected = command;
   if (
     (command.type === 'action' || (command.type === 'dash' && command.to !== null)) &&
@@ -1491,6 +1610,9 @@ function performCommand(command: Command): void {
       inspectedCharacterId = command.characterId;
     } else if (command.type === 'action' && typeof command.target.characterId === 'string') {
       inspectedCharacterId = command.target.characterId;
+    }
+    if (inspectedCharacterId && inspectedCharacterId !== previousInspectedCharacterId) {
+      announceSelectedHero(session.state, inspectedCharacterId);
     }
     feedback = null;
     resetBoardSelection();
@@ -1834,8 +1956,41 @@ app.addEventListener('click', (event) => {
   const inspectedId = inspection?.getAttribute('data-inspect-character');
   if (inspectedId && session?.state.characters[inspectedId]) {
     inspectedCharacterId = inspectedId;
-    render({ focus: '#character-info' });
+    announceSelectedHero(session.state, inspectedId);
+    const focusTarget = inspection?.classList.contains('hero-roster-select')
+      ? `#hero-roster-${inspectedId}`
+      : '#character-info';
+    render({ focus: focusTarget });
   }
+});
+
+app.addEventListener('click', (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const action = target.closest<HTMLElement>('[data-learning-action]')?.dataset.learningAction;
+  if (!action) return;
+
+  if (action === 'close') {
+    const closingPanel = activeLearningPanel;
+    if (!closingPanel) return;
+    activeLearningPanel = null;
+    render({ focus: `#toolbar-${closingPanel}` });
+    return;
+  }
+  if (action !== 'tutorial' && action !== 'rules') return;
+
+  activeLearningPanel = activeLearningPanel === action ? null : action;
+  render({
+    focus: activeLearningPanel ? '#learning-panel-title' : `#toolbar-${action}`,
+  });
+});
+
+app.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !activeLearningPanel) return;
+  const closingPanel = activeLearningPanel;
+  activeLearningPanel = null;
+  event.preventDefault();
+  render({ focus: `#toolbar-${closingPanel}` });
 });
 
 app.addEventListener('keydown', (event) => {
