@@ -520,7 +520,7 @@ function renderBoard(state: GameState): string {
     const [a, b] = segEnds(segment);
     const [ax, ay] = xy(a);
     const [bx, by] = xy(b);
-    return `<line class="board-edge" x1="${50 + ax * 100}" y1="${50 + ay * 100}" x2="${50 + bx * 100}" y2="${50 + by * 100}" />`;
+    return `<line class="board-edge" data-seg="${escapeHtml(segment)}" x1="${50 + ax * 100}" y1="${50 + ay * 100}" x2="${50 + bx * 100}" y2="${50 + by * 100}" />`;
   }).join('');
   const barrierLines = [...barriersBySegment.entries()]
     .map(([segment, barrier]) => {
@@ -582,7 +582,7 @@ function renderBoard(state: GameState): string {
             <text class="stack-card-points" x="${x + 53}" y="${y - 7}">${view.points} pt</text>
           </g>`
         : '';
-      return `<g class="stack-marker" aria-label="${escapeHtml(description)}">
+      return `<g class="stack-marker" data-stack-pos="${position}" role="img" aria-label="${escapeHtml(description)}">
         <circle class="stack-ring" cx="${x}" cy="${y}" r="29" />
         <text class="stack-initial" x="${x}" y="${y + 5}">${name.slice(0, 1)}</text>
         <circle class="stack-count-dot" cx="${x - 25}" cy="${y - 25}" r="12" />
