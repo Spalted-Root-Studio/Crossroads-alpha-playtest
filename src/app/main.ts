@@ -1406,8 +1406,16 @@ function announceSelectedHero(state: GameState, id: string): void {
   const reference = heroReferenceForId(id);
   const character = state.characters[id];
   if (!character) throw new Error(`Cannot announce missing Hero state "${id}".`);
-  const announcement = document.querySelector<HTMLElement>('#hero-selection-announcement');
-  if (!announcement) throw new Error('The Hero selection announcement region is missing.');
+  let announcement = document.querySelector<HTMLElement>('#hero-selection-announcement');
+  if (!announcement) {
+    announcement = document.createElement('div');
+    announcement.id = 'hero-selection-announcement';
+    announcement.className = 'm8-visually-hidden';
+    announcement.setAttribute('role', 'status');
+    announcement.setAttribute('aria-live', 'polite');
+    announcement.setAttribute('aria-atomic', 'true');
+    document.body.append(announcement);
+  }
   const action = definition.action
     ? `Action ${actionCheckLabel(definition)}`
     : `Passive ${reference.ability}`;
