@@ -6,11 +6,13 @@ import {
   CORE_CHARACTERS,
   DEFAULT_STACK_POSITIONS,
   decisionPlayerIndex,
+  dashDifficultyClass,
   ENGINE_VERSION,
   PASSIVE_REFERENCE,
   PLAYTEST_RULESET,
   RULEBOOK,
   legalCommands,
+  restReservationOwner,
   seatForPlayer,
   segEnds,
   xy,
@@ -240,8 +242,12 @@ function commandLabel(state: GameState, command: Command): string {
       return `Activate ${characterName(state, command.characterId)}`;
     case 'move':
       return `Move to ${coordinateLabel(command.to)}`;
-    case 'dash':
-      return command.to === null ? 'Forfeit Dash' : `Dash to ${coordinateLabel(command.to)}`;
+    case 'dash': {
+      if (command.to === null) return 'Forfeit Dash';
+      const characterId = state.activation?.characterId;
+      const dc = characterId ? dashDifficultyClass(state, characterId) : 10;
+      return `Dash to ${coordinateLabel(command.to)} · DC ${dc}`;
+    }
     case 'shortRest':
       return 'Short Rest';
     case 'noAction':
@@ -677,7 +683,9 @@ function promptFor(state: GameState): { title: string; detail: string } {
     case 'restore':
       return {
         title: `${playerLabel(state, state.currentPlayer)}: restore a character`,
-        detail: 'Choose one eligible exhausted character or skip Restore.',
+        detail: state.restoreOptional
+          ? 'Restore one eligible exhausted character, or skip Restore.'
+          : 'Restore is mandatory: choose one eligible exhausted character.',
       };
     case 'gameOver':
       return { title: 'Game over', detail: 'Final scores and the result are shown below.' };
@@ -842,7 +850,8 @@ function renderActivationControls(state: GameState, commands: Command[]): string
   const bonusForfeit = commands.find((command) => command.type === 'bonusMove' && command.to === null);
   const actions = actionCommands(commands);
   const activeCharacterId = state.activation?.characterId ?? '';
-  const activeActionId = state.config.characters.find((character) => character.id === activeCharacterId)?.action;
+  const activeCharacter = state.config.characters.find((character) => character.id === activeCharacterId);
+  const activeActionId = activeCharacter?.action;
   const isShift = activeActionId === 'shift';
   const copyIds = [
     ...new Set(
@@ -902,7 +911,6 @@ function renderActivationControls(state: GameState, commands: Command[]): string
   const actionGroup = actions.length
     ? `<section class="choice-group">
         <h4>Action: ${escapeHtml(actionName(state))}</h4>
-        ${state.config.manualDice ? `<label class="field-label" for="manual-roll">Physical d20 result</label><input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" />` : '<p class="field-hint">The engine rolls a seeded d20 when you choose an Action.</p>'}
         <button type="button" class="mode-button map-action-button ${selectedBoardMode === 'action' ? 'is-selected' : ''}" data-board-mode="action" aria-pressed="${selectedBoardMode === 'action'}">Choose ${escapeHtml(actionName(state))} on board</button>
         ${copyControls}
         ${offBoardChoices ? `<p>Choose a character not on the board:</p><div class="command-list">${offBoardChoices}</div>` : ''}
@@ -910,10 +918,16 @@ function renderActivationControls(state: GameState, commands: Command[]): string
         ${renderCommandDetails(state, isShift && selectedCopyCharacterId ? copyActions : actions, 'List legal Action choices')}
       </section>`
     : '';
+  const checkGroup = actions.length || dashCommands.length
+    ? `<section class="choice-group">
+        <h4>Ability check</h4>
+        ${state.config.manualDice ? `<label class="field-label" for="manual-roll">Physical d20 result</label><input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" />` : '<p class="field-hint">The engine rolls a seeded d20 for each Action or Dash.</p>'}
+      </section>`
+    : '';
   const dashGroup = dashCommands.length || dashForfeit
     ? `<section class="choice-group">
         <h4>Dash</h4>
-        ${dashCommands.length ? '<p>Select Dash above the board, then choose a highlighted destination.</p>' : ''}
+        ${dashCommands.length ? `<p>Choose a destination before rolling against DC ${activeCharacter?.dc ?? 10}${activeCharacter?.passives?.includes('stride') ? '; Stride can enhance only Dash' : ''}. A failed Dash does not move.</p>` : ''}
         ${dashForfeit ? commandButton(dashForfeit, commandLabel(state, dashForfeit)) : ''}
         ${renderCommandDetails(state, dashCommands, 'List legal Dash destinations')}
       </section>`
@@ -942,7 +956,7 @@ function renderActivationControls(state: GameState, commands: Command[]): string
   const modeHelp = boardModes(commands).length
     ? '<p class="field-hint">The board highlights choices for the selected mode. Use the text lists as an alternative.</p>'
     : '';
-  const groups = `${movementGroup}${actionGroup}${dashGroup}${bonusGroup}${choiceGroup}${endGroup}${modeHelp}`;
+  const groups = `${movementGroup}${checkGroup}${actionGroup}${dashGroup}${bonusGroup}${choiceGroup}${endGroup}${modeHelp}`;
   return groups || '<p class="empty-note">No commands are available in this activation.</p>';
 }
 
@@ -1036,9 +1050,13 @@ function renderCharacterStatus(state: GameState): string {
         const position = character.pos === null ? 'not on board' : coordinateLabel(character.pos);
         const action = state.config.characters.find((definition) => definition.id === id)?.action;
         const detail = action ? `Action: ${actionDisplayName(action)}` : 'Passive character';
-        return `<li class="status-row status-${character.status}">
+        const reservationOwner = restReservationOwner(state, id);
+        const reservation = reservationOwner === undefined
+          ? ''
+          : `Reserved for ${playerLabel(state, reservationOwner)}’s next turn`;
+        return `<li class="status-row status-${character.status}${reservation ? ' is-reserved' : ''}">
           <span class="status-indicator" aria-hidden="true">${character.status === 'ready' ? 'R' : character.status === 'exhausted' ? 'E' : '×'}</span>
-          <span class="status-character"><button type="button" class="character-info-button" data-inspect-character="${escapeHtml(id)}" aria-label="View ${escapeHtml(characterName(state, id))} details" aria-pressed="${inspectedCharacterId === id}">${escapeHtml(characterName(state, id))}</button><small>${escapeHtml(detail)}</small></span>
+          <span class="status-character"><button type="button" class="character-info-button" data-inspect-character="${escapeHtml(id)}" aria-label="View ${escapeHtml(characterName(state, id))} details" aria-pressed="${inspectedCharacterId === id}">${escapeHtml(characterName(state, id))}</button><small>${escapeHtml(detail)}</small>${reservation ? `<small class="reservation-state">${escapeHtml(reservation)}</small>` : ''}</span>
           <span class="status-location">${escapeHtml(character.status)} · ${position}</span>
         </li>`;
       })
@@ -1066,11 +1084,18 @@ function renderCharacterInfo(state: GameState): string {
       return `<div class="ability-reference"><strong>Passive: ${escapeHtml(reference.name)}</strong><p>${escapeHtml(reference.description)}</p></div>`;
     })
     .join('');
+  const dashDc = definition.dc ?? 10;
+  const strideDash = definition.passives?.includes('stride') ?? false;
+  const dashBlock = `<div class="ability-reference"><strong>Dash check · DC ${dashDc}</strong><p>Choose a destination before rolling; a failed check forfeits the Dash.${strideDash ? ' Stride can enhance only Dash.' : ''}</p></div>`;
+  const reservationOwner = restReservationOwner(state, definition.id);
+  const reservationBlock = reservationOwner === undefined
+    ? ''
+    : `<p class="character-info-reservation">${escapeHtml(`Reserved for ${playerLabel(state, reservationOwner)}’s next turn.`)}</p>`;
   return `<section class="card character-info-card" id="character-info" tabindex="-1" aria-live="polite">
     <div class="eyebrow">Character details</div>
     <h3>${escapeHtml(definition.name)}</h3>
     <p class="character-info-status">${escapeHtml(character?.status ?? 'unknown')} · ${position}</p>
-    ${actionBlock}${passiveBlocks}
+    ${reservationBlock}${actionBlock}${passiveBlocks}${dashBlock}
   </section>`;
 }
 
@@ -1248,10 +1273,14 @@ function boardInstruction(state: GameState, commands: Command[]): string {
   if (state.phase === 'placeCharacters') return 'Choose a character, then select a highlighted perimeter intersection.';
   if (state.phase === 'placeBarriers') return 'Select a highlighted barrier segment away from a crossing; crossing diagonals are separate.';
   if (state.phase === 'turn') return 'Select a highlighted ready character to activate.';
-  if (state.phase === 'restore') return 'Select a highlighted exhausted character to restore, or skip Restore in the controls.';
+  if (state.phase === 'restore') {
+    return state.restoreOptional
+      ? 'Select an exhausted character to restore, or skip Restore in the controls.'
+      : 'Restore is mandatory; select a highlighted exhausted character.';
+  }
   if (state.phase !== 'activation') return 'Coordinates run from A1 to I9.';
   if (selectedBoardMode === 'move') return 'Select a highlighted destination for the ordinary Move.';
-  if (selectedBoardMode === 'dash') return 'Select a highlighted Dash destination or forfeit Dash in the controls.';
+  if (selectedBoardMode === 'dash') return 'Choose a highlighted Dash destination before rolling, or forfeit Dash in the controls.';
   if (selectedBoardMode === 'bonusMove') return 'Select a highlighted bonus destination or decline the bonus in the controls.';
   if (actionName(state) === 'Shift' && selectedCopyCharacterId === null) {
     return 'Select a highlighted in-play character whose Action Shift can copy.';
@@ -1418,7 +1447,7 @@ function render(options: { focus?: string } = {}): void {
       </div>
       ${toolbar}
     </header>
-    <aside class="playtest-amendment-notice" role="note" aria-label="Experimental digital-only playtest amendments">
+    <aside class="playtest-amendment-notice" role="note" aria-label="Experimental playtest rules">
       <p><strong>Experimental playtest ruleset ${escapeHtml(PLAYTEST_RULESET.version)}.</strong> ${PLAYTEST_RULESET.amendments.map(({ description }) => escapeHtml(description)).join(' ')}</p>
     </aside>
     ${botControlsMarkup()}
@@ -1443,7 +1472,10 @@ function resetBoardSelection(): void {
 function performCommand(command: Command): void {
   if (!session) return;
   let selected = command;
-  if (command.type === 'action' && session.config.manualDice) {
+  if (
+    (command.type === 'action' || (command.type === 'dash' && command.to !== null)) &&
+    session.config.manualDice
+  ) {
     const input = document.querySelector<HTMLInputElement>('#manual-roll');
     const roll = input?.valueAsNumber;
     if (roll === undefined || !Number.isInteger(roll) || roll < 1 || roll > 20) {

@@ -38,6 +38,14 @@ export function segEnds(seg: SegmentKey): [Pos, Pos] {
   return [a!, b!];
 }
 
+/** Druid barrier adjacency: two segments are adjacent only when they share an intersection. */
+export function segmentsShareIntersection(a: SegmentKey, b: SegmentKey): boolean {
+  if (a === b) return false;
+  const [a0, a1] = segEnds(a);
+  const [b0, b1] = segEnds(b);
+  return a0 === b0 || a0 === b1 || a1 === b0 || a1 === b1;
+}
+
 export function isValidSegment(seg: string): boolean {
   const m = /^(\d+)-(\d+)$/.exec(seg);
   if (!m) return false;

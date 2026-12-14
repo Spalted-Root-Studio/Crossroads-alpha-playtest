@@ -7,7 +7,7 @@ export interface CharacterDef {
   name: string;
   /** Id of a registered Action handler; omitted for passive-only characters. */
   action?: string;
-  /** Difficulty Class for the Action check. */
+  /** Fixed Difficulty Class for the Action; also used for Dash, which defaults to 10 when absent. */
   dc?: number;
   passives?: PassiveId[];
 }
@@ -79,6 +79,11 @@ export interface PlayerState {
   claimed: Card[];
 }
 
+export interface RestReservation {
+  characterId: string;
+  player: number;
+}
+
 export type Choice = 'action' | 'dash' | 'shortRest' | 'none';
 
 /** State that a natural 1 rolls back to (Rulebook §Ability Checks). */
@@ -89,6 +94,8 @@ export interface Snapshot {
   players: PlayerState[];
   discard: Card[];
   restoreExclusions: string[];
+  restReservations: RestReservation[];
+  restoreOptional: boolean;
   endWindow: EndWindow | null;
 }
 
@@ -187,6 +194,10 @@ export interface GameState {
   barriersToPlace: number;
   /** Characters returned exhausted by Undeath cannot be restored in that activation. */
   restoreExclusions: string[];
+  /** Short-rested characters are reserved for their resting player's next turn. */
+  restReservations: RestReservation[];
+  /** A successful Hero Action check makes this turn's otherwise mandatory Restore optional. */
+  restoreOptional: boolean;
   activation: Activation | null;
   pendingTrade: PendingTrade | null;
   /** Character activated this turn, which may not be restored in stage 4. */
@@ -206,7 +217,7 @@ export type Command =
   | { type: 'placeBarrier'; seg: SegmentKey }
   | { type: 'activate'; characterId: string }
   | { type: 'move'; to: Pos }
-  | { type: 'dash'; to: Pos | null }
+  | { type: 'dash'; to: Pos | null; roll?: number }
   | { type: 'shortRest' }
   | { type: 'noAction' }
   | { type: 'action'; target: ActionTarget; roll?: number }

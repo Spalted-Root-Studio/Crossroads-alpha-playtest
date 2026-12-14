@@ -87,6 +87,9 @@ function commandIsOffered(offered: Command, requested: Command): boolean {
   if (offered.type === 'action' && requested.type === 'action') {
     return sameTarget(offered.target, requested.target);
   }
+  if (offered.type === 'dash' && requested.type === 'dash' && offered.to !== null) {
+    return offered.to === requested.to;
+  }
   return canonical(offered) === canonical(requested);
 }
 

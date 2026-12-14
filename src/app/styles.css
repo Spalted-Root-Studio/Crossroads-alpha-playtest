@@ -1268,6 +1268,10 @@ select:focus-visible,
   background: #f7f8f3;
 }
 
+.status-row.is-reserved {
+  border-inline-start: 3px solid var(--gold);
+}
+
 .status-indicator {
   display: grid;
   width: 1.3rem;
@@ -1304,6 +1308,20 @@ select:focus-visible,
   font-size: 0.66rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.status-character small.reservation-state {
+  overflow: visible;
+  color: #765820;
+  font-weight: 750;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.character-info-reservation {
+  color: #765820;
+  font-size: 0.78rem;
+  font-weight: 750;
 }
 
 .status-location {

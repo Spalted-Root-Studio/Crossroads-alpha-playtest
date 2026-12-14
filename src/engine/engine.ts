@@ -9,10 +9,14 @@ import {
   actionTargets,
   abilityCheckModifier,
   allStacksEmpty,
+  canActivateCharacter,
   canMoveOrAct,
   charDef,
   charName,
+  clearRestReservation,
   computeResult,
+  dashDestinations,
+  dashDifficultyClass,
   finishMovement,
   inPlay,
   isOccupied,
@@ -126,9 +130,10 @@ function validateConfig(config: GameConfig): void {
   for (const c of config.characters) {
     if (ids.has(c.id)) illegal(`Duplicate character id "${c.id}"`);
     ids.add(c.id);
+    if (c.dc !== undefined && !inRange(c.dc, [1, 20])) illegal(`Character ${c.id} needs a DC of 1–20`);
     if (c.action !== undefined) {
       if (!hasAction(c.action)) illegal(`Unknown action "${c.action}" for ${c.id}`);
-      if (c.action !== 'shift' && !inRange(c.dc ?? NaN, [1, 20])) illegal(`Character ${c.id} needs a DC of 1–20`);
+      if (c.action !== 'shift' && c.dc === undefined) illegal(`Character ${c.id} needs a DC of 1–20`);
     }
     if (c.passives !== undefined) {
       if (
@@ -212,6 +217,8 @@ export function createGame(config: GameConfig): GameState {
     barrierCap: 0,
     barriersToPlace: 0,
     restoreExclusions: [],
+    restReservations: [],
+    restoreOptional: false,
     activation: null,
     pendingTrade: null,
     lastActivated: null,
@@ -296,6 +303,13 @@ function startTurn(draft: GameState): void {
   const before = draft.barriers.length;
   draft.barriers = draft.barriers.filter((b) => b.temporary?.player !== draft.currentPlayer);
   if (draft.barriers.length < before) log(draft, 'barrierExpire', 'Temporary barrier expires');
+  draft.restReservations = draft.restReservations.filter(
+    (reservation) =>
+      reservation.player !== draft.currentPlayer &&
+      draft.characters[reservation.characterId]?.status === 'ready' &&
+      draft.characters[reservation.characterId]?.pos !== null,
+  );
+  draft.restoreOptional = false;
   draft.lastActivated = null;
   draft.provisionalEnd = false;
   if (inPlay(draft).some((c) => canMoveOrAct(draft, c.id))) {
@@ -338,6 +352,7 @@ function finishActivation(draft: GameState): void {
   const c = draft.characters[act.characterId]!;
   // Rulebook §Exhaust: Short Rest and a natural 20 skip it.
   if (c.status === 'ready' && act.choice !== 'shortRest' && !act.critical) c.status = 'exhausted';
+  if (c.status !== 'ready') clearRestReservation(draft, c.id);
   c.enhancedMovementUsed = false;
   draft.lastActivated = act.characterId;
   draft.activation = null;
@@ -430,8 +445,11 @@ function requireChoiceOpen(draft: GameState): Activation {
   return act;
 }
 
-function requireDestination(draft: GameState, id: string, to: Pos): void {
-  if (!normalMoveDestinations(draft, id).includes(to)) illegal(`${to} is not a legal normal movement`);
+function requireDestination(draft: GameState, id: string, to: Pos, kind: 'move' | 'dash' | 'bonusMove' = 'move'): void {
+  const destinations = kind === 'dash' ? dashDestinations(draft, id) : normalMoveDestinations(draft, id);
+  if (!destinations.includes(to)) {
+    illegal(`${to} is not a legal ${kind === 'dash' ? 'Dash' : 'normal movement'} destination`);
+  }
 }
 
 function targetStringForShift(target: ActionTarget): string {
@@ -464,6 +482,57 @@ function tradeCommands(state: GameState, pending: PendingTrade): Command[] {
     if (returned.length === 2) out.push({ type: 'merchantTrade', keepIndex, returnOrder: returned.slice().reverse() });
   }
   return out;
+}
+
+interface AbilityCheckResult {
+  succeeded: boolean;
+  criticalSuccess: boolean;
+}
+
+function abilityCheck(
+  draft: GameState,
+  act: Activation,
+  characterName: string,
+  dc: number,
+  manualRoll: number | undefined,
+  target: ActionTarget,
+  checkName: 'Action' | 'Dash',
+): AbilityCheckResult {
+  let roll: number;
+  if (manualRoll !== undefined) {
+    if (!draft.config.manualDice) illegal('Manual dice are disabled');
+    if (!inRange(manualRoll, [1, 20])) illegal('A d20 roll must be 1–20');
+    roll = manualRoll;
+  } else {
+    roll = d20(draft);
+  }
+  const modifier = abilityCheckModifier(draft, act.characterId);
+  const total = roll + modifier;
+  const data = { characterId: act.characterId, roll, dc, modifier, total, target, checkName };
+  const subject = checkName === 'Dash' ? `${characterName} Dash` : characterName;
+  if (roll === 1) {
+    log(draft, 'check', `${subject} rolls a natural 1 – critical failure; all changes reversed`, data);
+    const rollbackRange = { fromLogIndex: act.logStartIndex, throughLogIndex: draft.log.length };
+    restoreSnapshot(draft, act.snapshot);
+    log(draft, 'rollback', `${characterName}'s natural 1 reverses the activation's recorded effects`, rollbackRange);
+    const c = draft.characters[act.characterId]!;
+    c.pos = act.startPos;
+    c.status = 'ready';
+    act.moved = true;
+    return { succeeded: false, criticalSuccess: false };
+  }
+  const modifierText = modifier === 0 ? '' : ` ${modifier > 0 ? '+' : ''}${modifier}`;
+  if (roll !== 20 && total < dc) {
+    log(draft, 'check', `${subject} rolls ${roll}${modifierText} vs DC ${dc} – failure`, data);
+    return { succeeded: false, criticalSuccess: false };
+  }
+  log(
+    draft,
+    'check',
+    `${subject} rolls ${roll === 20 ? 'a natural 20 – critical success' : `${roll}${modifierText} vs DC ${dc} – success`}`,
+    data,
+  );
+  return { succeeded: true, criticalSuccess: roll === 20 };
 }
 
 function revealTrade(draft: GameState, count: number): void {
@@ -641,6 +710,7 @@ function execute(draft: GameState, cmd: Command): void {
       if (draft.phase !== 'turn') illegal('Cannot activate now');
       const c = draft.characters[cmd.characterId];
       if (!c || c.status !== 'ready' || c.pos === null) illegal(`${cmd.characterId} is not a ready character`);
+      if (!canActivateCharacter(draft, c.id)) illegal(`${cmd.characterId} is reserved for its player's next turn`);
       draft.activation = {
         characterId: c.id,
         startPos: c.pos,
@@ -673,21 +743,44 @@ function execute(draft: GameState, cmd: Command): void {
     case 'dash': {
       const act = requireChoiceOpen(draft);
       if (restrainedByPaladin(draft, act.characterId)) illegal('Dash is prohibited by Paladin Restrain');
-      act.choice = 'dash';
       // A blocked Dash is forfeited (ruling 3); confirmed ruling 25 also lets the player decline a legal one.
-      if (cmd.to === null) return void log(draft, 'dashForfeit', 'Dash forfeited');
-      requireDestination(draft, act.characterId, cmd.to);
+      if (cmd.to === null) {
+        if (cmd.roll !== undefined) illegal('A forfeited Dash does not take a check');
+        act.choice = 'dash';
+        return void log(draft, 'dashForfeit', 'Dash forfeited');
+      }
+      requireDestination(draft, act.characterId, cmd.to, 'dash');
+      act.choice = 'dash';
+      const character = charDef(draft, act.characterId);
+      const check = abilityCheck(
+        draft,
+        act,
+        character.name,
+        dashDifficultyClass(draft, act.characterId),
+        cmd.roll,
+        { to: cmd.to },
+        'Dash',
+      );
+      if (!check.succeeded) return;
       const from = draft.characters[act.characterId]!.pos!;
       if (usesEnhancedMovement(draft, act.characterId, from, cmd.to)) {
         draft.characters[act.characterId]!.enhancedMovementUsed = true;
       }
       finishMovement(draft, act.characterId, from, cmd.to);
+      if (check.criticalSuccess && draft.characters[act.characterId]!.status === 'ready') {
+        act.critical = true;
+        resolveCriticalBonus(draft);
+      }
       return;
     }
     case 'shortRest': {
       const act = requireChoiceOpen(draft);
       if (restrainedByPaladin(draft, act.characterId)) illegal('Short Rest is prohibited by Paladin Restrain');
       act.choice = 'shortRest';
+      draft.restReservations = [
+        ...draft.restReservations.filter((reservation) => reservation.characterId !== act.characterId),
+        { characterId: act.characterId, player: draft.currentPlayer },
+      ];
       log(draft, 'shortRest', `${charName(draft, act.characterId)} takes a Short Rest`);
       return;
     }
@@ -707,41 +800,13 @@ function execute(draft: GameState, cmd: Command): void {
       if (def.action === 'shift' || (act.characterId === 'sorcerer' && def.action === 'teleport')) {
         act.moved = true;
       }
-      let roll: number;
-      if (cmd.roll !== undefined) {
-        if (!draft.config.manualDice) illegal('Manual dice are disabled');
-        if (!inRange(cmd.roll, [1, 20])) illegal('A d20 roll must be 1–20');
-        roll = cmd.roll;
-      } else roll = d20(draft);
       act.choice = 'action';
       const dc = checkDef.dc!;
-      const modifier = abilityCheckModifier(draft, act.characterId);
-      const total = roll + modifier;
-      const data = { characterId: act.characterId, roll, dc, modifier, total, target: cmd.target };
-      if (roll === 1) {
-        // Rulebook §Ability Checks: reverse everything since activation began, return to start, exhaust.
-        log(draft, 'check', `${def.name} rolls a natural 1 – critical failure; all changes reversed`, data);
-        const rollbackRange = { fromLogIndex: act.logStartIndex, throughLogIndex: draft.log.length };
-        restoreSnapshot(draft, act.snapshot);
-        log(draft, 'rollback', `${def.name}'s natural 1 reverses the activation's recorded effects`, rollbackRange);
-        const c = draft.characters[act.characterId]!;
-        c.pos = act.startPos;
-        c.status = 'ready';
-        act.moved = true;
-        return;
-      }
-      const modifierText = modifier === 0 ? '' : ` ${modifier > 0 ? '+' : ''}${modifier}`;
-      if (roll !== 20 && total < dc) {
-        return void log(draft, 'check', `${def.name} rolls ${roll}${modifierText} vs DC ${dc} – failure`, data);
-      }
-      log(
-        draft,
-        'check',
-        `${def.name} rolls ${roll === 20 ? 'a natural 20 – critical success' : `${roll}${modifierText} vs DC ${dc} – success`}`,
-        data,
-      );
+      const check = abilityCheck(draft, act, def.name, dc, cmd.roll, cmd.target, 'Action');
+      if (!check.succeeded) return;
+      draft.restoreOptional = true;
       getAction(def.action).resolve(draft, act.characterId, cmd.target);
-      if (roll === 20 && draft.characters[act.characterId]!.status === 'ready') {
+      if (check.criticalSuccess && draft.characters[act.characterId]!.status === 'ready') {
         act.critical = true;
         resolveCriticalBonus(draft);
       }
@@ -780,12 +845,14 @@ function execute(draft: GameState, cmd: Command): void {
       if (draft.phase !== 'restore') illegal('Not in the Restore stage');
       if (!restoreCandidates(draft).includes(cmd.characterId)) illegal(`${cmd.characterId} cannot be restored`);
       draft.characters[cmd.characterId]!.status = 'ready';
+      clearRestReservation(draft, cmd.characterId);
       log(draft, 'restore', `${charName(draft, cmd.characterId)} is restored`, { characterId: cmd.characterId });
       endTurn(draft);
       return;
     }
     case 'skipRestore': {
       if (draft.phase !== 'restore' || restoreCandidates(draft).length === 0) illegal('No restoration choice is pending');
+      if (!draft.restoreOptional) illegal('Restore is mandatory this turn');
       log(draft, 'skipRestore', `${draft.players[draft.currentPlayer]!.name} skips Restore`);
       endTurn(draft);
       return;
@@ -825,20 +892,25 @@ export function legalCommands(state: GameState): Command[] {
       for (const seg of legalBarrierSegments(state)) out.push({ type: 'placeBarrier', seg });
       break;
     case 'turn':
-      for (const c of inPlay(state)) if (c.status === 'ready') out.push({ type: 'activate', characterId: c.id });
+      for (const c of inPlay(state)) {
+        if (c.status === 'ready' && canActivateCharacter(state, c.id)) {
+          out.push({ type: 'activate', characterId: c.id });
+        }
+      }
       break;
     case 'activation': {
       const act = state.activation!;
-      const dests = normalMoveDestinations(state, act.characterId);
+      const moveDests = normalMoveDestinations(state, act.characterId);
+      const dashDests = dashDestinations(state, act.characterId);
       if (act.bonusMovePending) {
-        for (const to of dests) out.push({ type: 'bonusMove', to });
+        for (const to of moveDests) out.push({ type: 'bonusMove', to });
         out.push({ type: 'bonusMove', to: null });
         break;
       }
-      if (!act.moved) for (const to of dests) out.push({ type: 'move', to });
+      if (!act.moved) for (const to of moveDests) out.push({ type: 'move', to });
       if (act.choice === null) {
         if (!restrainedByPaladin(state, act.characterId)) {
-          for (const to of dests) out.push({ type: 'dash', to });
+          for (const to of dashDests) out.push({ type: 'dash', to });
           out.push({ type: 'dash', to: null });
           out.push({ type: 'shortRest' });
         }
@@ -854,7 +926,7 @@ export function legalCommands(state: GameState): Command[] {
     case 'restore': {
       const candidates = restoreCandidates(state);
       for (const id of candidates) out.push({ type: 'restore', characterId: id });
-      if (candidates.length > 0) out.push({ type: 'skipRestore' });
+      if (candidates.length > 0 && state.restoreOptional) out.push({ type: 'skipRestore' });
       break;
     }
     case 'gameOver':

@@ -1,10 +1,13 @@
 import {
+  ALL_SEGMENTS,
   ALL_POSITIONS,
   incidentSegments,
+  isValidSegment,
   lineOfSight,
   PERIMETER,
   isAdjacent,
   segKey,
+  segmentsShareIntersection,
   SIZE,
   straightLine,
   type Pos,
@@ -40,7 +43,8 @@ export const ACTION_REFERENCE: Readonly<Record<string, AbilityReference>> = {
   },
   reshape: {
     name: 'Reshape',
-    description: 'Place or remove an adjacent barrier. Up to 20 permanent barriers may be in play; a temporary barrier does not count toward that cap.',
+    description:
+      'Place on any clear segment sharing an intersection with an existing barrier, or remove any barrier anywhere. Up to 20 permanent barriers may be in play; a temporary barrier does not count toward that cap.',
   },
   inspire: {
     name: 'Inspire',
@@ -61,7 +65,7 @@ export const ACTION_REFERENCE: Readonly<Record<string, AbilityReference>> = {
   },
   protect: {
     name: 'Protect',
-    description: 'Place an adjacent temporary barrier. Only one temporary barrier may exist at a time.',
+    description: 'Place a temporary barrier on any clear segment anywhere on the map. Only one temporary barrier may exist at a time.',
   },
   kill: {
     name: 'Kill',
@@ -89,7 +93,7 @@ export const PASSIVE_REFERENCE: Readonly<Record<PassiveId, AbilityReference>> = 
   stride: {
     name: 'Stride',
     description:
-      'Once per activation, enhance one Move or Dash to travel one to three intersections in a straight, unobstructed line; other movements are one segment. Inspire may use Stride without spending the Ranger’s next activation allowance.',
+      'Once per the Ranger’s own activation, Stride may enhance only Dash to travel one to three intersections in a straight, unobstructed line. Ranger Dash is DC 13.',
   },
   trade: {
     name: 'Trade',
@@ -112,19 +116,19 @@ export const CORE_CHARACTERS: readonly CharacterDef[] = [
   { id: 'bard', name: 'Bard', action: 'inspire', dc: 10 },
   { id: 'cleric', name: 'Cleric', action: 'revive', dc: 10, passives: ['sanctuary'] },
   { id: 'rogue', name: 'Rogue', action: 'deceive', dc: 10 },
-  { id: 'ranger', name: 'Ranger', passives: ['stride'] },
+  { id: 'ranger', name: 'Ranger', dc: 13, passives: ['stride'] },
   { id: 'sorcerer', name: 'Sorcerer', action: 'teleport', dc: 12 },
-  { id: 'merchant', name: 'Merchant', passives: ['trade'] },
+  { id: 'merchant', name: 'Merchant', dc: 10, passives: ['trade'] },
   { id: 'sentinel', name: 'Sentinel', action: 'protect', dc: 8 },
   { id: 'assassin', name: 'Assassin', action: 'kill', dc: 10 },
 ];
 
 export const ADVANCED_CHARACTERS: readonly CharacterDef[] = [
-  { id: 'paladin', name: 'Paladin', passives: ['restrain'] },
+  { id: 'paladin', name: 'Paladin', dc: 10, passives: ['restrain'] },
   { id: 'warlock', name: 'Warlock', action: 'destroy', dc: 5 },
   { id: 'necromancer', name: 'Necromancer', action: 'undeath', dc: 12 },
   { id: 'shapeshifter', name: 'Shapeshifter', action: 'shift' },
-  { id: 'monk', name: 'Monk', passives: ['vault'] },
+  { id: 'monk', name: 'Monk', dc: 10, passives: ['vault'] },
 ];
 
 export const ALL_CHARACTERS: readonly CharacterDef[] = [...CORE_CHARACTERS, ...ADVANCED_CHARACTERS];
@@ -192,22 +196,32 @@ registerAction({
 
 registerAction({
   id: 'reshape',
-  targets: (state, actorId) => {
-    const from = actorPosition(state, actorId);
-    if (from === null) return [];
-    const targets: ActionTarget[] = [];
-    for (const seg of incidentSegments(from)) {
-      if (isSegmentBlocked(state, seg)) targets.push({ operation: 'remove', seg });
-      else if (permanentBarrierCount(state) < 20) targets.push({ operation: 'place', seg });
+  targets: (state) => {
+    const targets: ActionTarget[] = state.barriers.map((barrier) => ({
+      operation: 'remove',
+      seg: barrier.seg,
+    }));
+    if (permanentBarrierCount(state) < 20) {
+      for (const seg of ALL_SEGMENTS) {
+        if (
+          !isSegmentBlocked(state, seg) &&
+          state.barriers.some((barrier) => segmentsShareIntersection(seg, barrier.seg))
+        ) {
+          targets.push({ operation: 'place', seg });
+        }
+      }
     }
     return targets;
   },
   resolve: (draft, actorId, target) => {
     const seg: SegmentKey = targetString(target, 'seg');
-    const from = actorPosition(draft, actorId);
-    if (from === null || !incidentSegments(from).includes(seg)) throw new Error('Reshape segment is not adjacent');
     if (target.operation === 'place') {
-      if (isSegmentBlocked(draft, seg) || permanentBarrierCount(draft) >= 20) {
+      if (
+        !isValidSegment(seg) ||
+        isSegmentBlocked(draft, seg) ||
+        permanentBarrierCount(draft) >= 20 ||
+        !draft.barriers.some((barrier) => segmentsShareIntersection(seg, barrier.seg))
+      ) {
         throw new Error('Barrier can no longer be placed');
       }
       draft.barriers.push({ seg });
@@ -315,21 +329,17 @@ registerAction({
 
 registerAction({
   id: 'protect',
-  targets: (state, actorId) => {
-    const from = actorPosition(state, actorId);
-    if (from === null || state.barriers.some((barrier) => barrier.temporary)) {
+  targets: (state) => {
+    if (state.barriers.some((barrier) => barrier.temporary)) {
       return [];
     }
-    return incidentSegments(from)
-      .filter((seg) => !isSegmentBlocked(state, seg))
+    return ALL_SEGMENTS.filter((seg) => !isSegmentBlocked(state, seg))
       .map((seg) => ({ seg }));
   },
   resolve: (draft, actorId, target) => {
     const seg = targetString(target, 'seg');
-    const from = actorPosition(draft, actorId);
     if (
-      from === null ||
-      !incidentSegments(from).includes(seg) ||
+      !isValidSegment(seg) ||
       isSegmentBlocked(draft, seg) ||
       draft.barriers.some((barrier) => barrier.temporary)
     ) {

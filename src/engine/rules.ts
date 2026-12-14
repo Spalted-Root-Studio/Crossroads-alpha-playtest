@@ -50,8 +50,13 @@ function ordinaryMovementDestinationsFrom(state: GameState, from: Pos): Pos[] {
   return out;
 }
 
-/** Rulebook §Normal Movement; Stride and Vault enhance one movement opportunity per activation. */
-export function movementDestinationsFrom(state: GameState, characterId: string, from: Pos): Pos[] {
+/** Rulebook §Normal Movement; Vault enhances Move/Dash, while Stride is available only for Dash. */
+export function movementDestinationsFrom(
+  state: GameState,
+  characterId: string,
+  from: Pos,
+  allowStride = false,
+): Pos[] {
   const enhancedAvailable = !state.characters[characterId]?.enhancedMovementUsed;
   if (hasPassive(state, characterId, 'vault') && enhancedAvailable) {
     const destinations = new Set<Pos>();
@@ -68,7 +73,7 @@ export function movementDestinationsFrom(state: GameState, characterId: string, 
     for (const to of ordinaryMovementDestinationsFrom(state, from)) destinations.add(to);
     return [...destinations];
   }
-  if (!hasPassive(state, characterId, 'stride') || !enhancedAvailable) {
+  if (!allowStride || !hasPassive(state, characterId, 'stride') || !enhancedAvailable) {
     return ordinaryMovementDestinationsFrom(state, from);
   }
   const out: Pos[] = [];
@@ -103,6 +108,28 @@ export function normalMoveDestinations(state: GameState, characterId: string): P
   return !c || c.pos === null ? [] : movementDestinationsFrom(state, characterId, c.pos);
 }
 
+export function dashDestinations(state: GameState, characterId: string): Pos[] {
+  const c = state.characters[characterId];
+  return !c || c.pos === null ? [] : movementDestinationsFrom(state, characterId, c.pos, true);
+}
+
+export function dashDifficultyClass(state: GameState, characterId: string): number {
+  return charDef(state, characterId).dc ?? 10;
+}
+
+export function restReservationOwner(state: GameState, characterId: string): number | undefined {
+  return state.restReservations.find((reservation) => reservation.characterId === characterId)?.player;
+}
+
+export function canActivateCharacter(state: GameState, characterId: string): boolean {
+  const owner = restReservationOwner(state, characterId);
+  return owner === undefined || owner === state.currentPlayer;
+}
+
+export function clearRestReservation(draft: GameState, characterId: string): void {
+  draft.restReservations = draft.restReservations.filter((reservation) => reservation.characterId !== characterId);
+}
+
 /** Whether a stack is reachable using at most `maxMoves` legal one-segment moves. */
 export function stackWithinMoves(state: GameState, characterId: string, stackPos: Pos, maxMoves: number): boolean {
   const start = state.characters[characterId]?.pos;
@@ -131,8 +158,12 @@ export function actionTargets(state: GameState, characterId: string): ActionTarg
 /** Rulebook §Turn Sequence: a ready character counts as playable if it can make a legal movement or Action. */
 export function canMoveOrAct(state: GameState, characterId: string): boolean {
   const c = state.characters[characterId];
-  if (!c || c.status !== 'ready' || c.pos === null) return false;
-  return normalMoveDestinations(state, characterId).length > 0 || actionTargets(state, characterId).length > 0;
+  if (!c || c.status !== 'ready' || c.pos === null || !canActivateCharacter(state, characterId)) return false;
+  return (
+    normalMoveDestinations(state, characterId).length > 0 ||
+    (!restrainedByPaladin(state, characterId) && dashDestinations(state, characterId).length > 0) ||
+    actionTargets(state, characterId).length > 0
+  );
 }
 
 export function stackAt(state: GameState, p: Pos) {
@@ -220,6 +251,7 @@ export function eliminateCharacter(draft: GameState, characterId: string, attack
   const c = draft.characters[characterId]!;
   c.status = 'eliminated';
   c.pos = null;
+  clearRestReservation(draft, characterId);
   removeTemporaryBarrierOf(draft, characterId);
   log(draft, 'eliminate', `${charName(draft, characterId)} is eliminated`, { characterId, attackerId });
   if (inPlay(draft).length === 1 && !draft.endWindow) {
@@ -239,6 +271,7 @@ export function returnCharacter(
   const c = draft.characters[characterId]!;
   c.status = status;
   c.pos = to;
+  clearRestReservation(draft, characterId);
   c.enhancedMovementUsed = false;
   if (excludeFromRestore) draft.restoreExclusions = [...new Set([...draft.restoreExclusions, characterId])];
   removeTemporaryBarrierOf(draft, characterId);
@@ -272,6 +305,8 @@ export function takeSnapshot(state: GameState): Snapshot {
     players: state.players,
     discard: state.discard,
     restoreExclusions: state.restoreExclusions,
+    restReservations: state.restReservations,
+    restoreOptional: state.restoreOptional,
     endWindow: state.endWindow,
   });
 }
@@ -284,6 +319,8 @@ export function restoreSnapshot(draft: GameState, snap: Snapshot): void {
   draft.players = s.players;
   draft.discard = s.discard;
   draft.restoreExclusions = s.restoreExclusions;
+  draft.restReservations = s.restReservations;
+  draft.restoreOptional = s.restoreOptional;
   draft.endWindow = s.endWindow;
   draft.provisionalEnd = false;
 }
