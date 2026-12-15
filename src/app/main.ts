@@ -603,7 +603,9 @@ function renderBoard(state: GameState): string {
     const y = 50 + Math.floor(position / 9) * 100;
     const selection = boardPositionsForRender.get(position);
     if (!selection) return '';
+    const characterId = state.characterOrder.find((id) => state.characters[id]?.pos === position);
     return `<g class="board-node interactive-node" data-board-pos="${position}" role="button" tabindex="${position === firstPosition ? 0 : -1}" aria-label="${escapeHtml(selection.label)}">
+      ${characterId ? `<title>${escapeHtml(characterName(state, characterId))}</title>` : ''}
       <circle class="board-hit-area" cx="${x}" cy="${y}" r="35" />
       <circle class="destination-marker ${selection.style}-marker" cx="${x}" cy="${y}" r="${selection.style === 'target' ? 31 : 23}" />
     </g>`;
@@ -655,10 +657,11 @@ function renderBoard(state: GameState): string {
         : `<circle class="character-disc" cx="${x}" cy="${y}" r="22" />
           <text class="character-abbreviation" x="${x}" y="${y + 5}">${escapeHtml(CHARACTER_ABBREVIATIONS[id] ?? name.slice(0, 2))}</text>`;
       return `<g class="character-token-wrapper token-${escapeHtml(id)} status-${status} ${inspectedCharacterId === id ? 'is-inspected' : ''}">
+        <title>${escapeHtml(name)}</title>
         ${tokenArtwork}
         <circle class="status-dot" cx="${x + 17}" cy="${y - 17}" r="9" />
         <text class="status-mark" x="${x + 17}" y="${y - 14}">${statusMark}</text>
-        <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" title="${escapeHtml(name)}" aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22" />
+        <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22" />
       </g>`;
     })
     .join('');
