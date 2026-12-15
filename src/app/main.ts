@@ -1472,7 +1472,7 @@ function announceSelectedHero(state: GameState, id: string): void {
 function balanceProgressText(): string {
   switch (balanceProfileRun.phase) {
     case 'idle':
-      return 'Run the seven reproducible M11 profiles. Completed reports stay in memory until you export them or reload the page.';
+      return 'Run the reproducible balance profiles. Completed reports stay in memory until you export them or reload the page.';
     case 'running': {
       const profile = BALANCE_VALIDATION_PROFILES.find(({ id }) => id === balanceProfileRun.activeProfileId);
       return profile
@@ -1504,7 +1504,7 @@ function renderBalanceProfileContent(): string {
   const totalGames = BALANCE_VALIDATION_PROFILES.reduce((total, profile) => total + profile.options.games, 0);
   const isRunning = balanceProfileRun.phase === 'running' || balanceProfileRun.phase === 'cancelling';
   return `<div class="balance-profile-panel" id="balance-profile-content">
-    <p>Run the named M11 screening profiles locally. They are bot-only probes, not balance recommendations. The 700 games, especially Plan ahead, may take a long time; keep this page open.</p>
+    <p>Run the named M11 screening profiles locally. They are bot-only probes, not balance recommendations. The ${totalGames} scheduled games may take a long time, especially with Plan ahead; keep this page open.</p>
     <p id="balance-run-status" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(balanceProgressText())}</p>
     <label class="balance-progress-label" for="balance-progress">Games processed</label>
     <progress id="balance-progress" max="${totalGames}" value="${balanceGamesCompleted()}"></progress>
