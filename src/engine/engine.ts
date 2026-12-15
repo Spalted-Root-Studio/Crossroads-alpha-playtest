@@ -356,7 +356,7 @@ function finishActivation(draft: GameState): void {
   c.enhancedMovementUsed = false;
   draft.lastActivated = act.characterId;
   draft.activation = null;
-  log(draft, 'activationEnd', `${charName(draft, act.characterId)} is ${c.status}`);
+  log(draft, 'activationEnd', `${charName(draft, act.characterId)} is ${c.status}`, { characterId: act.characterId });
   if (restoreCandidates(draft).length > 0) draft.phase = 'restore';
   else endTurn(draft);
 }
@@ -738,7 +738,7 @@ function execute(draft: GameState, cmd: Command): void {
       if (usesEnhancedMovement(draft, act.characterId, from, cmd.to)) {
         draft.characters[act.characterId]!.enhancedMovementUsed = true;
       }
-      finishMovement(draft, act.characterId, from, cmd.to);
+      finishMovement(draft, act.characterId, from, cmd.to, 'normal');
       act.moved = true;
       return;
     }
@@ -749,7 +749,7 @@ function execute(draft: GameState, cmd: Command): void {
       if (cmd.to === null) {
         if (cmd.roll !== undefined) illegal('A forfeited Dash does not take a check');
         act.choice = 'dash';
-        return void log(draft, 'dashForfeit', 'Dash forfeited');
+        return void log(draft, 'dashForfeit', 'Dash forfeited', { characterId: act.characterId });
       }
       requireDestination(draft, act.characterId, cmd.to, 'dash');
       act.choice = 'dash';
@@ -768,7 +768,7 @@ function execute(draft: GameState, cmd: Command): void {
       if (usesEnhancedMovement(draft, act.characterId, from, cmd.to)) {
         draft.characters[act.characterId]!.enhancedMovementUsed = true;
       }
-      finishMovement(draft, act.characterId, from, cmd.to);
+      finishMovement(draft, act.characterId, from, cmd.to, 'dash');
       if (check.criticalSuccess && draft.characters[act.characterId]!.status === 'ready') {
         act.critical = true;
         resolveCriticalBonus(draft);
@@ -783,14 +783,14 @@ function execute(draft: GameState, cmd: Command): void {
         ...draft.restReservations.filter((reservation) => reservation.characterId !== act.characterId),
         { characterId: act.characterId, player: draft.currentPlayer },
       ];
-      log(draft, 'shortRest', `${charName(draft, act.characterId)} takes a Short Rest`);
+      log(draft, 'shortRest', `${charName(draft, act.characterId)} takes a Short Rest`, { characterId: act.characterId });
       return;
     }
     case 'noAction': {
       const act = requireChoiceOpen(draft);
       if (actionTargets(draft, act.characterId).length > 0) illegal('No Action is only allowed without a legal Action');
       act.choice = 'none';
-      log(draft, 'noAction', `${charName(draft, act.characterId)} takes no Action`);
+      log(draft, 'noAction', `${charName(draft, act.characterId)} takes no Action`, { characterId: act.characterId });
       return;
     }
     case 'action': {
@@ -833,7 +833,7 @@ function execute(draft: GameState, cmd: Command): void {
       if (usesEnhancedMovement(draft, act.characterId, from, cmd.to)) {
         draft.characters[act.characterId]!.enhancedMovementUsed = true;
       }
-      finishMovement(draft, act.characterId, from, cmd.to);
+      finishMovement(draft, act.characterId, from, cmd.to, 'bonus');
       return;
     }
     case 'endActivation': {

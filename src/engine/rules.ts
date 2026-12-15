@@ -182,7 +182,15 @@ function beginMerchantTrade(draft: GameState, merchantId: string, stackPos: Pos)
  * that movement on claims the top card for the current player (confirmed: per movement,
  * so returning to the same stack later in one activation claims again).
  */
-export function finishMovement(draft: GameState, characterId: string, from: Pos, to: Pos): void {
+export type MovementKind = 'normal' | 'dash' | 'bonus' | 'ability';
+
+export function finishMovement(
+  draft: GameState,
+  characterId: string,
+  from: Pos,
+  to: Pos,
+  movementKind: MovementKind = 'ability',
+): void {
   const c = draft.characters[characterId]!;
   c.pos = to;
   const stack = stackAt(draft, to);
@@ -192,6 +200,7 @@ export function finishMovement(draft: GameState, characterId: string, from: Pos,
     from,
     to,
     claimOpportunity,
+    movementKind,
   });
   if (!claimOpportunity || !stack) return;
   if (hasPassive(draft, characterId, 'trade')) {

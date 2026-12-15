@@ -35,10 +35,16 @@ export interface CharacterImpactSubscores {
   mobility: ImpactSubscore;
   claimTendency: ImpactSubscore;
   observedEliminationTargetRate: ImpactSubscore;
+  activationPreference: ImpactSubscore;
+  claimConversion: ImpactSubscore;
+  activity: ImpactSubscore;
+  movementStepsPerActivation: ImpactSubscore;
 }
 
 export interface ImpactSubscoreData {
   activations: number;
+  eligibleActivationAppearances: number;
+  abilityUses: number;
   eliminationsCaused: number;
   eliminationsSuffered: number;
   movementEvents: number;
@@ -67,6 +73,7 @@ export interface CharacterGameReport {
   appearanceSamples: 1;
   creditedPoints: number;
   activationCount: number;
+  abilityUseCount: number;
   eliminationsCaused: number;
   eliminationsSuffered: number;
   restorationCount: number;
@@ -108,6 +115,13 @@ export interface GameEndingReport {
   outcomeDetail: string;
 }
 
+export interface GameActionCounts {
+  skippedActions: number;
+  shortRests: number;
+  normalMovesForfeited: number;
+  dashesTaken: number;
+}
+
 export interface GameReport {
   gameNumber: number;
   seed: number;
@@ -116,6 +130,7 @@ export interface GameReport {
   playtestRuleset: typeof PLAYTEST_RULESET;
   commandCount: number;
   ending: GameEndingReport;
+  actionCounts: GameActionCounts;
   contestants: ContestantGameReport[];
   characters: CharacterGameReport[];
   eliminationMatrix: EliminationMatrixReport;
@@ -136,6 +151,7 @@ interface RollbackRange {
 interface CharacterActivity {
   creditedPoints: number;
   activationCount: number;
+  abilityUseCount: number;
   eliminationsCaused: number;
   eliminationsSuffered: number;
   restorationCount: number;
@@ -154,6 +170,7 @@ interface CharacterActivity {
 interface ActivityMetrics {
   characters: Map<string, CharacterActivity>;
   eliminationMatrix: EliminationMatrixReport;
+  actionCounts: GameActionCounts;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -216,6 +233,7 @@ function activityMetrics(state: GameState): ActivityMetrics {
       {
         creditedPoints: 0,
         activationCount: 0,
+        abilityUseCount: 0,
         eliminationsCaused: 0,
         eliminationsSuffered: 0,
         restorationCount: 0,
@@ -259,6 +277,13 @@ function activityMetrics(state: GameState): ActivityMetrics {
   const ranges = rollbackRanges(state);
   const wasRolledBack = (index: number) =>
     ranges.some(({ fromLogIndex, throughLogIndex }) => index >= fromLogIndex && index < throughLogIndex);
+  const actionCounts: GameActionCounts = {
+    skippedActions: 0,
+    shortRests: 0,
+    normalMovesForfeited: 0,
+    dashesTaken: 0,
+  };
+  let activeActivation: { characterId: string; normalMoveTaken: boolean } | null = null;
   for (const [index, entry] of state.log.entries()) {
     if (entry.type === 'turnComplete') {
       if (!Number.isInteger(entry.player) || entry.player < 0 || entry.player >= state.players.length) {
@@ -271,6 +296,7 @@ function activityMetrics(state: GameState): ActivityMetrics {
     if (entry.type === 'activate' && !wasRolledBack(index)) {
       const characterId = readCharacterId(entry.data?.characterId, 'activation event');
       requireMetric(characterId, 'activation event').activationCount++;
+      activeActivation = { characterId, normalMoveTaken: false };
     }
     if (entry.type === 'check') {
       const actorId = readCharacterId(entry.data?.characterId, 'Action check');
@@ -289,7 +315,13 @@ function activityMetrics(state: GameState): ActivityMetrics {
       ) {
         throw new Error('Cannot build game report: an ability-check event has invalid roll, total, or DC data.');
       }
+      const checkName = entry.data?.checkName;
+      if (checkName !== 'Action' && checkName !== 'Dash') {
+        throw new Error('Cannot build game report: an ability-check event has an invalid check name.');
+      }
       const checkMetric = requireMetric(actorId, 'ability-check event');
+      if (checkName === 'Action') checkMetric.abilityUseCount++;
+      else actionCounts.dashesTaken++;
       if (roll === 20 || (roll !== 1 && total >= dc)) checkMetric.successfulAbilityCheckCount++;
       else checkMetric.failedAbilityCheckCount++;
       const targets = characterReferences(entry.data?.target).filter((id) => id !== actorId);
@@ -301,8 +333,37 @@ function activityMetrics(state: GameState): ActivityMetrics {
       if (typeof entry.data?.claimOpportunity !== 'boolean') {
         throw new Error('Cannot build game report: a movement event has no claim-opportunity attribution.');
       }
+      const movementKind = entry.data?.movementKind;
+      if (!['normal', 'dash', 'bonus', 'ability'].includes(String(movementKind))) {
+        throw new Error('Cannot build game report: a movement event has an invalid movement kind.');
+      }
+      if (
+        movementKind === 'normal' &&
+        activeActivation?.characterId === characterId
+      ) {
+        activeActivation.normalMoveTaken = true;
+      }
       metric.movementCount++;
       if (entry.data.claimOpportunity) metric.claimOpportunityCount++;
+    }
+    if (entry.type === 'noAction' && !wasRolledBack(index)) {
+      const characterId = readCharacterId(entry.data?.characterId, 'skipped Action event');
+      requireMetric(characterId, 'skipped Action event');
+      actionCounts.skippedActions++;
+    }
+    if (entry.type === 'shortRest' && !wasRolledBack(index)) {
+      const characterId = readCharacterId(entry.data?.characterId, 'Short Rest event');
+      requireMetric(characterId, 'Short Rest event');
+      actionCounts.shortRests++;
+    }
+    if (entry.type === 'activationEnd' && !wasRolledBack(index)) {
+      const characterId = readCharacterId(entry.data?.characterId, 'activation end event');
+      requireMetric(characterId, 'activation end event');
+      if (activeActivation?.characterId !== characterId) {
+        throw new Error(`Cannot build game report: activation end for "${characterId}" has no matching activation.`);
+      }
+      if (!activeActivation.normalMoveTaken) actionCounts.normalMovesForfeited++;
+      activeActivation = null;
     }
     if (entry.type === 'restore' && !wasRolledBack(index)) {
       const characterId = readCharacterId(entry.data?.characterId, 'Restore event');
@@ -371,7 +432,7 @@ function activityMetrics(state: GameState): ActivityMetrics {
       };
     }),
   );
-  return { characters, eliminationMatrix: { tokenIds, cells } };
+  return { characters, eliminationMatrix: { tokenIds, cells }, actionCounts };
 }
 
 export function buildImpactSubscores(activity: ImpactSubscoreData): CharacterImpactSubscores {
@@ -418,6 +479,34 @@ export function buildImpactSubscores(activity: ImpactSubscoreData): CharacterImp
       'elimination events suffered per 100 selected appearances',
       activity.eliminationsSuffered,
       activity.appearances,
+    ),
+    activationPreference: score(
+      'activations / eligibleActivationAppearances',
+      'activations per eligible selected appearance',
+      activity.activations,
+      activity.eligibleActivationAppearances,
+      1,
+    ),
+    claimConversion: score(
+      'successfulClaims / activations',
+      'claims per activation',
+      activity.successfulClaims,
+      activity.activations,
+      1,
+    ),
+    activity: score(
+      'abilityUses / activations',
+      'Action ability uses per activation',
+      activity.abilityUses,
+      activity.activations,
+      1,
+    ),
+    movementStepsPerActivation: score(
+      'movementEvents / activations',
+      'completed movement events per activation',
+      activity.movementEvents,
+      activity.activations,
+      1,
     ),
   };
 }
@@ -560,6 +649,7 @@ export function buildGameReport(state: GameState, options: GameReportOptions): G
       appearanceSamples: 1,
       creditedPoints: metric.creditedPoints,
       activationCount: metric.activationCount,
+      abilityUseCount: metric.abilityUseCount,
       eliminationsCaused: metric.eliminationsCaused,
       eliminationsSuffered: metric.eliminationsSuffered,
       restorationCount: metric.restorationCount,
@@ -581,6 +671,8 @@ export function buildGameReport(state: GameState, options: GameReportOptions): G
       },
       impactSubscores: buildImpactSubscores({
         activations: metric.activationCount,
+        eligibleActivationAppearances: 1,
+        abilityUses: metric.abilityUseCount,
         eliminationsCaused: metric.eliminationsCaused,
         eliminationsSuffered: metric.eliminationsSuffered,
         movementEvents: metric.movementCount,
@@ -600,6 +692,7 @@ export function buildGameReport(state: GameState, options: GameReportOptions): G
     playtestRuleset: state.playtestRuleset,
     commandCount: options.commandCount,
     ending,
+    actionCounts: activity.actionCounts,
     contestants,
     characters,
     eliminationMatrix: activity.eliminationMatrix,

@@ -1289,6 +1289,10 @@ function renderResult(state: GameState, idPrefix = ''): string {
         ['Mobility', character.impactSubscores.mobility],
         ['Claim tendency', character.impactSubscores.claimTendency],
         ['Observed target rate', character.impactSubscores.observedEliminationTargetRate],
+        ['Activation preference', character.impactSubscores.activationPreference],
+        ['Claim conversion', character.impactSubscores.claimConversion],
+        ['Activity', character.impactSubscores.activity],
+        ['Movement steps / activation', character.impactSubscores.movementStepsPerActivation],
       ]
         .map(
           ([label, subscore]) => {
@@ -1304,6 +1308,7 @@ function renderResult(state: GameState, idPrefix = ''): string {
         <th scope="row">${escapeHtml(character.characterName)}</th>
         <td>${character.creditedPoints}</td>
         <td>${character.activationCount}</td>
+        <td>${character.abilityUseCount}</td>
         <td>${character.eliminationsCaused}</td>
         <td>${character.eliminationsSuffered}</td>
         <td>${character.restorationCount}</td>
@@ -1353,10 +1358,15 @@ function renderResult(state: GameState, idPrefix = ''): string {
         )
         .join('')}</tbody>
     </table></div>
+    <h4>Action and movement counts</h4>
+    <div class="table-scroll"><table class="game-report-table">
+      <thead><tr><th>Skipped Actions</th><th>Short Rests</th><th>Normal Move forfeits</th><th>Dashes taken</th></tr></thead>
+      <tbody><tr><td>${report.actionCounts.skippedActions}</td><td>${report.actionCounts.shortRests}</td><td>${report.actionCounts.normalMovesForfeited}</td><td>${report.actionCounts.dashesTaken}</td></tr></tbody>
+    </table></div>
     <h4>Character contributions</h4>
     <p class="game-report-note">Each listed token is one selected appearance sample. Subscores show numerator/denominator and scale; zero denominators are not rated. Ability checks show success:failure.</p>
     <div class="table-scroll"><table class="game-report-table character-report-table">
-      <thead><tr><th>Character</th><th>Credited points</th><th>Activations</th><th>Elims caused</th><th>Elims suffered</th><th>Restorations received</th><th>Revive/Undeath returns enacted</th><th>Movement events</th><th>Card-stack interactions</th><th>Barrier interactions</th><th>Ability checks (success:failure)</th><th>Interaction events</th><th>Claims / eligible moves</th><th>Scoring impact heuristic</th><th>Descriptive impact subscores</th></tr></thead>
+      <thead><tr><th>Character</th><th>Credited points</th><th>Activations</th><th>Action ability uses</th><th>Elims caused</th><th>Elims suffered</th><th>Restorations received</th><th>Revive/Undeath returns enacted</th><th>Movement events</th><th>Card-stack interactions</th><th>Barrier interactions</th><th>Ability checks (success:failure)</th><th>Interaction events</th><th>Claims / eligible moves</th><th>Scoring impact heuristic</th><th>Descriptive impact subscores</th></tr></thead>
       <tbody>${characterRows}</tbody>
     </table></div>
     <details class="elimination-matrix-details">
@@ -1367,7 +1377,7 @@ function renderResult(state: GameState, idPrefix = ''): string {
         <tbody>${matrixRows}</tbody>
       </table></div>
     </details>
-    <p class="game-report-note">Estimated time is completed turns × 30 seconds; it is not measured. Movement counts each completed movement event once (not each board segment); restorations received count Restore-stage events. Revive/Undeath returns are attributed to the acting Hero. Card-stack interactions count Deceive, Destroy, and Merchant Trade reveals once per action; claims are excluded. Barrier interactions count Reshape, Protect, and temporary-barrier replacements. Ability-check ratios include Action and Dash checks; natural 20 succeeds and natural 1 fails. Interactivity counts direct character-target Action checks and attributed eliminations. Claim tendency uses scored claims divided by eligible stack-entry movements. The observed elimination-target rate describes past outcomes, not prediction. Scoring impact is credited points ÷ activations; these heuristics are not objective character strength.</p>
+    <p class="game-report-note">Estimated time is completed turns × 30 seconds; it is not measured. Activation preference uses selected appearances as eligible at game start. Claim conversion is scored Claim/Trade events per activation. Activity counts Action ability attempts per activation, excluding Dash, Short Rest, and no-Action choices. Movement steps count each completed movement event once, not each board segment. Normal Move forfeits count completed activations without a normal Move command; Dashes taken count attempts, including failed checks but excluding forfeits. Restorations received count Restore-stage events; Revive/Undeath returns are attributed to the acting Hero. Card-stack interactions count Deceive, Destroy, and Merchant Trade reveals once per action; claims are excluded. Barrier interactions count Reshape, Protect, and temporary-barrier replacements. Ability-check ratios include Action and Dash checks; natural 20 succeeds and natural 1 fails. Interactivity counts direct character-target Action checks and attributed eliminations. The observed elimination-target rate describes past outcomes, not prediction. Scoring impact is credited points ÷ activations; these heuristics are not objective character strength.</p>
   </section>`;
 }
 

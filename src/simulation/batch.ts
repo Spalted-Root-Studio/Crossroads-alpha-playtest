@@ -19,6 +19,7 @@ import {
   ESTIMATED_SECONDS_PER_TURN,
   buildImpactSubscores,
   buildGameReport,
+  type GameActionCounts,
   type GameReport,
   type GameReportEndReason,
   type GameReportStatus,
@@ -63,8 +64,10 @@ export interface CharacterTypeSummary {
   characterId: string;
   characterName: string;
   appearanceSamples: number;
+  eligibleActivationAppearances: number;
   totalCreditedPoints: number;
   totalActivations: number;
+  totalAbilityUses: number;
   totalEliminationsCaused: number;
   totalEliminationsSuffered: number;
   totalRestorations: number;
@@ -89,6 +92,7 @@ export interface CharacterTypeSummary {
   barrierInteractionHistogram: MetricHistogram;
   successfulAbilityCheckHistogram: MetricHistogram;
   failedAbilityCheckHistogram: MetricHistogram;
+  abilityUseHistogram: MetricHistogram;
   interactionEventParticipationHistogram: MetricHistogram;
   claimOpportunityHistogram: MetricHistogram;
   successfulClaimHistogram: MetricHistogram;
@@ -118,14 +122,27 @@ export interface SimulationSummary {
   completedGames: number;
   unfinishedGames: number;
   endReasonCounts: Record<GameReportEndReason, number>;
+  gameActionCounts: GameActionCountSummary;
   contestants: ContestantSummary[];
   characterTypes: CharacterTypeSummary[];
   eliminationMatrix: EliminationMatrixReport;
 }
 
+export interface PerGameCountSummary {
+  total: number;
+  perGame: MetricHistogram;
+}
+
+export interface GameActionCountSummary {
+  skippedActions: PerGameCountSummary;
+  shortRests: PerGameCountSummary;
+  normalMovesForfeited: PerGameCountSummary;
+  dashesTaken: PerGameCountSummary;
+}
+
 export interface SimulationBatchReport {
   format: 'crossroads-offline-simulation';
-  schemaVersion: 2;
+  schemaVersion: 3;
   engineVersion: string;
   rulebookCommit: string;
   playtestRuleset: typeof PLAYTEST_RULESET;
@@ -315,6 +332,19 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
     number
   >;
   for (const game of games) endReasonCounts[game.ending.reason]++;
+  const actionCountSummary = (key: keyof GameActionCounts): PerGameCountSummary => {
+    const counts = games.map((game) => game.actionCounts[key]);
+    return {
+      total: counts.reduce((total, count) => total + count, 0),
+      perGame: histogram(counts),
+    };
+  };
+  const gameActionCounts: GameActionCountSummary = {
+    skippedActions: actionCountSummary('skippedActions'),
+    shortRests: actionCountSummary('shortRests'),
+    normalMovesForfeited: actionCountSummary('normalMovesForfeited'),
+    dashesTaken: actionCountSummary('dashesTaken'),
+  };
 
   const contestants = options.strategies.map((strategy, playerIndex): ContestantSummary => {
     const rows = games.map((game) => game.contestants[playerIndex]!);
@@ -358,6 +388,7 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
       barrierInteractions: number[];
       successfulAbilityChecks: number[];
       failedAbilityChecks: number[];
+      abilityUses: number[];
       interactionParticipations: number[];
       interactionAppearances: number[];
       claimOpportunities: number[];
@@ -379,6 +410,7 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
         barrierInteractions: [],
         successfulAbilityChecks: [],
         failedAbilityChecks: [],
+        abilityUses: [],
         interactionParticipations: [],
         interactionAppearances: [],
         claimOpportunities: [],
@@ -406,6 +438,7 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
       current.barrierInteractions.push(character.barrierInteractionCount);
       current.successfulAbilityChecks.push(character.successfulAbilityCheckCount);
       current.failedAbilityChecks.push(character.failedAbilityCheckCount);
+      current.abilityUses.push(character.abilityUseCount);
       current.interactionParticipations.push(character.interactionEventParticipationCount);
       current.interactionAppearances.push(Number(character.interactionInvolved));
       current.claimOpportunities.push(character.claimOpportunityCount);
@@ -418,6 +451,7 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
     .map(([characterId, values]): CharacterTypeSummary => {
       const totalCreditedPoints = values.points.reduce((total, value) => total + value, 0);
       const totalActivations = values.activations.reduce((total, value) => total + value, 0);
+      const totalAbilityUses = values.abilityUses.reduce((total, value) => total + value, 0);
       const totalEliminationsCaused = values.eliminationsCaused.reduce((total, value) => total + value, 0);
       const totalEliminationsSuffered = values.eliminationsSuffered.reduce((total, value) => total + value, 0);
       const totalRestorations = values.restorations.reduce((total, value) => total + value, 0);
@@ -433,6 +467,8 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
       const totalSuccessfulClaims = values.successfulClaims.reduce((total, value) => total + value, 0);
       const activity: ImpactSubscoreData = {
         activations: totalActivations,
+        eligibleActivationAppearances: values.points.length,
+        abilityUses: totalAbilityUses,
         eliminationsCaused: totalEliminationsCaused,
         eliminationsSuffered: totalEliminationsSuffered,
         movementEvents: totalMovementEvents,
@@ -445,8 +481,10 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
         characterId,
         characterName: values.name,
         appearanceSamples: values.points.length,
+        eligibleActivationAppearances: values.points.length,
         totalCreditedPoints,
         totalActivations,
+        totalAbilityUses,
         totalEliminationsCaused,
         totalEliminationsSuffered,
         totalRestorations,
@@ -471,6 +509,7 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
         barrierInteractionHistogram: histogram(values.barrierInteractions),
         successfulAbilityCheckHistogram: histogram(values.successfulAbilityChecks),
         failedAbilityCheckHistogram: histogram(values.failedAbilityChecks),
+        abilityUseHistogram: histogram(values.abilityUses),
         interactionEventParticipationHistogram: histogram(values.interactionParticipations),
         claimOpportunityHistogram: histogram(values.claimOpportunities),
         successfulClaimHistogram: histogram(values.successfulClaims),
@@ -525,6 +564,7 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
     completedGames: games.filter((game) => game.ending.completed).length,
     unfinishedGames: games.filter((game) => !game.ending.completed).length,
     endReasonCounts,
+    gameActionCounts,
     contestants,
     characterTypes,
     eliminationMatrix,
@@ -539,7 +579,7 @@ function buildBatchReport(options: SimulationOptions, games: GameReport[]): Simu
   };
   return {
     format: 'crossroads-offline-simulation',
-    schemaVersion: 2,
+    schemaVersion: 3,
     engineVersion: ENGINE_VERSION,
     rulebookCommit: RULEBOOK.commit,
     playtestRuleset: PLAYTEST_RULESET,
@@ -553,6 +593,30 @@ function buildBatchReport(options: SimulationOptions, games: GameReport[]): Simu
     games,
     summary: buildSimulationSummary(games, options),
   };
+}
+
+export function assembleSimulationBatchReport(
+  input: SimulationOptions,
+  gameReports: GameReport[],
+): SimulationBatchReport {
+  const options = validateSimulationOptions(input);
+  if (gameReports.length !== options.games) {
+    throw new Error(`Cannot assemble simulation report: expected ${options.games} game reports, received ${gameReports.length}.`);
+  }
+  const reportsBySeed = new Map<number, GameReport>();
+  for (const report of gameReports) {
+    if (reportsBySeed.has(report.seed)) {
+      throw new Error(`Cannot assemble simulation report: duplicate game seed ${report.seed}.`);
+    }
+    reportsBySeed.set(report.seed, report);
+  }
+  const orderedReports = Array.from({ length: options.games }, (_, index) => {
+    const seed = options.seedStart + index;
+    const report = reportsBySeed.get(seed);
+    if (!report) throw new Error(`Cannot assemble simulation report: missing game report for seed ${seed}.`);
+    return { ...report, gameNumber: index + 1 };
+  });
+  return buildBatchReport(options, orderedReports);
 }
 
 export function runSimulationBatch(input: SimulationOptions): SimulationBatchReport {
@@ -614,6 +678,10 @@ function impactSubscoresLabel(subscores: CharacterImpactSubscores): string {
     `mobility ${subscoreLabel(subscores.mobility)}`,
     `claim tendency ${subscoreLabel(subscores.claimTendency)}`,
     `observed elimination-target rate ${subscoreLabel(subscores.observedEliminationTargetRate)}`,
+    `activation preference ${subscoreLabel(subscores.activationPreference)}`,
+    `claim conversion ${subscoreLabel(subscores.claimConversion)}`,
+    `activity ${subscoreLabel(subscores.activity)}`,
+    `movement steps/activation ${subscoreLabel(subscores.movementStepsPerActivation)}`,
   ].join('; ');
 }
 
@@ -669,10 +737,13 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
     lines.push('    Token activity (raw event counts; each selected token is one appearance sample):');
     for (const character of game.characters) {
       lines.push(
-        `      ${character.characterName}: ${character.creditedPoints} points, ${character.activationCount} activations, ${character.eliminationsCaused} eliminations caused, ${character.eliminationsSuffered} suffered, ${character.restorationCount} restorations received, ${character.revivalsEnacted} Revive/Undeath returns enacted, ${character.movementCount} movement events, ${character.cardStackInteractionCount} card-stack interactions, ${character.barrierInteractionCount} barrier interactions, ability checks ${character.successfulAbilityCheckCount}:${character.failedAbilityCheckCount} (success:failure), ${character.interactionEventParticipationCount} direct-interaction event participations, ${character.successfulClaimCount}/${character.claimOpportunityCount} successful claims/eligible movements`,
+        `      ${character.characterName}: ${character.creditedPoints} points, ${character.activationCount} activations, ${character.abilityUseCount} Action ability uses, ${character.eliminationsCaused} eliminations caused, ${character.eliminationsSuffered} suffered, ${character.restorationCount} restorations received, ${character.revivalsEnacted} Revive/Undeath returns enacted, ${character.movementCount} movement events, ${character.cardStackInteractionCount} card-stack interactions, ${character.barrierInteractionCount} barrier interactions, ability checks ${character.successfulAbilityCheckCount}:${character.failedAbilityCheckCount} (success:failure), ${character.interactionEventParticipationCount} direct-interaction event participations, ${character.successfulClaimCount}/${character.claimOpportunityCount} successful claims/eligible movements`,
       );
       lines.push(`        ${impactSubscoresLabel(character.impactSubscores)}`);
     }
+    lines.push(
+      `    Action/movement counts: ${game.actionCounts.skippedActions} skipped Actions, ${game.actionCounts.shortRests} Short Rests, ${game.actionCounts.normalMovesForfeited} normal Move forfeits, ${game.actionCounts.dashesTaken} Dashes taken`,
+    );
     lines.push(...eliminationMatrixLines(game.eliminationMatrix, '    '));
   }
 
@@ -708,8 +779,17 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
     lines.push(`    ${impactSubscoresLabel(character.impactSubscores)}`);
   }
   lines.push(...eliminationMatrixLines(summary.eliminationMatrix, '  '));
+  lines.push('Game action counts (total; per-game histograms):');
+  for (const [label, counts] of [
+    ['Skipped Actions', summary.gameActionCounts.skippedActions],
+    ['Short Rests', summary.gameActionCounts.shortRests],
+    ['Normal Move forfeits', summary.gameActionCounts.normalMovesForfeited],
+    ['Dashes taken', summary.gameActionCounts.dashesTaken],
+  ] as const) {
+    lines.push(`  ${label}: ${counts.total}; n=${counts.perGame.sampleCount} [${histogramLabel(counts.perGame)}]`);
+  }
   lines.push(
-    'Subscore formulas: brutality=100*eliminationsCaused/activations; interactivity=100*appearancesWithInteraction/appearances; mobility=100*movementEvents/appearances; claimTendency=100*successfulClaims/eligibleClaimMovements; observedEliminationTargetRate=100*eliminationsSuffered/appearances.',
+    'Subscore formulas: brutality=100*eliminationsCaused/activations; interactivity=100*appearancesWithInteraction/appearances; mobility=100*movementEvents/appearances; claimTendency=100*successfulClaims/eligibleClaimMovements; observedEliminationTargetRate=100*eliminationsSuffered/appearances; activationPreference=activations/eligibleActivationAppearances; claimConversion=successfulClaims/activations; activity=abilityUses/activations; movementStepsPerActivation=movementEvents/activations.',
   );
   lines.push(
     'Subscores are descriptive heuristics only. Check each displayed numerator/denominator and scale; zero denominators are not rated.',
@@ -722,6 +802,12 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
   );
   lines.push(
     'Card-stack interactions count Deceive, Destroy, and Merchant Trade reveals once per action; claims are excluded. Barrier interactions count Reshape, Protect, and temporary-barrier replacements. Ability-check ratios include Action and Dash checks, with natural 20 as success and natural 1 as failure.',
+  );
+  lines.push(
+    'Activation preference counts activations per selected appearance (each selected Hero is eligible at game start). Claim conversion counts scored Claim/Trade events per activation. Activity counts Action ability attempts per activation; Dash checks, Short Rest and no-Action choices are excluded. Movement steps count each completed movement event once, not each board segment.',
+  );
+  lines.push(
+    'Skipped Actions count noAction choices; Short Rests count shortRest choices; normal Move forfeits count completed activations without a normal Move command (incomplete capped activations are excluded); Dashes taken count Dash check attempts, successful or failed, excluding forfeited Dash choices.',
   );
   lines.push(
     'Claim tendency divides scored Claim/Trade events by movements that start elsewhere and end on a non-empty stack. The observed elimination-target rate is past eliminations suffered per 100 appearances, not a prediction.',

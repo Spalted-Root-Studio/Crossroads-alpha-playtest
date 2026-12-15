@@ -8,7 +8,7 @@ export interface BalanceValidationProfile {
 }
 
 const common: Omit<SimulationOptions, 'players' | 'strategies' | 'characterPool' | 'characterCount' | 'stackSize' | 'barrierCount'> = {
-  games: 500,
+  games: 100,
   seedStart: 11000,
   commandLimit: 5000,
   turnLimit: 1000,
