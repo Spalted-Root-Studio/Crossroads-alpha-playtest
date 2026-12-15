@@ -1269,7 +1269,11 @@ function renderResult(state: GameState, idPrefix = ''): string {
         <td>${character.eliminationsCaused}</td>
         <td>${character.eliminationsSuffered}</td>
         <td>${character.restorationCount}</td>
+        <td>${character.revivalsEnacted}</td>
         <td>${character.movementCount}</td>
+        <td>${character.cardStackInteractionCount}</td>
+        <td>${character.barrierInteractionCount}</td>
+        <td>${character.successfulAbilityCheckCount}:${character.failedAbilityCheckCount}</td>
         <td>${character.interactionEventParticipationCount}</td>
         <td>${character.successfulClaimCount} / ${character.claimOpportunityCount}</td>
         <td>${impactLabel}</td>
@@ -1312,9 +1316,9 @@ function renderResult(state: GameState, idPrefix = ''): string {
         .join('')}</tbody>
     </table></div>
     <h4>Character contributions</h4>
-    <p class="game-report-note">Each listed token is one selected appearance sample. Subscores show numerator/denominator and scale; zero denominators are not rated.</p>
+    <p class="game-report-note">Each listed token is one selected appearance sample. Subscores show numerator/denominator and scale; zero denominators are not rated. Ability checks show success:failure.</p>
     <div class="table-scroll"><table class="game-report-table character-report-table">
-      <thead><tr><th>Character</th><th>Credited points</th><th>Activations</th><th>Elims caused</th><th>Elims suffered</th><th>Restorations</th><th>Movement events</th><th>Interaction events</th><th>Claims / eligible moves</th><th>Scoring impact heuristic</th><th>Descriptive impact subscores</th></tr></thead>
+      <thead><tr><th>Character</th><th>Credited points</th><th>Activations</th><th>Elims caused</th><th>Elims suffered</th><th>Restorations received</th><th>Revive/Undeath returns enacted</th><th>Movement events</th><th>Card-stack interactions</th><th>Barrier interactions</th><th>Ability checks (success:failure)</th><th>Interaction events</th><th>Claims / eligible moves</th><th>Scoring impact heuristic</th><th>Descriptive impact subscores</th></tr></thead>
       <tbody>${characterRows}</tbody>
     </table></div>
     <details class="elimination-matrix-details">
@@ -1325,28 +1329,7 @@ function renderResult(state: GameState, idPrefix = ''): string {
         <tbody>${matrixRows}</tbody>
       </table></div>
     </details>
-    <p class="game-report-note">Estimated time is completed turns × 30 seconds; it is not measured. Movement counts each completed movement event once (not each board segment); restorations count Restore-stage events, not Revive/Undeath returns. Interactivity counts direct character-target Action checks and attributed eliminations. Claim tendency uses scored claims divided by eligible stack-entry movements. The observed elimination-target rate describes past outcomes, not prediction. Scoring impact is credited points ÷ activations; these heuristics are not objective character strength.</p>
-  </section>`;
-}
-
-function renderLog(state: GameState): string {
-  const entries = state.log
-    .map((entry) => {
-      const actor = playerLabel(state, entry.player);
-      const dice =
-        entry.type === 'check' && entry.data && typeof entry.data.roll === 'number'
-          ? `<span class="dice-result" aria-label="d20 result ${entry.data.roll}${typeof entry.data.modifier === 'number' && entry.data.modifier !== 0 ? ` with modifier ${entry.data.modifier}` : ''}${typeof entry.data.dc === 'number' ? ` against DC ${entry.data.dc}` : ''}">d20 ${entry.data.roll}${typeof entry.data.modifier === 'number' && entry.data.modifier !== 0 ? ` ${entry.data.modifier}` : ''}${typeof entry.data.dc === 'number' ? ` / DC ${entry.data.dc}` : ''}</span>`
-          : '';
-      return `<li class="log-entry log-${escapeHtml(entry.type)}">
-        <span class="log-turn">${entry.turn ? `T${entry.turn} · ${escapeHtml(actor)}` : 'Setup'}</span>
-        ${dice}
-        <span class="log-text">${escapeHtml(entry.text)}</span>
-      </li>`;
-    })
-    .join('');
-  return `<section class="card log-card" aria-labelledby="log-title">
-    <div class="log-heading"><h3 id="log-title">Event log</h3><span>${state.log.length} ${state.log.length === 1 ? 'event' : 'events'}</span></div>
-    <ol class="event-log">${entries}</ol>
+    <p class="game-report-note">Estimated time is completed turns × 30 seconds; it is not measured. Movement counts each completed movement event once (not each board segment); restorations received count Restore-stage events. Revive/Undeath returns are attributed to the acting Hero. Card-stack interactions count Deceive, Destroy, and Merchant Trade reveals once per action; claims are excluded. Barrier interactions count Reshape, Protect, and temporary-barrier replacements. Ability-check ratios include Action and Dash checks; natural 20 succeeds and natural 1 fails. Interactivity counts direct character-target Action checks and attributed eliminations. Claim tendency uses scored claims divided by eligible stack-entry movements. The observed elimination-target rate describes past outcomes, not prediction. Scoring impact is credited points ÷ activations; these heuristics are not objective character strength.</p>
   </section>`;
 }
 
@@ -1401,7 +1384,7 @@ function renderGame(): string {
 
   return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
     ${renderPromptDetail(state, commandsForRender)}
-    <section class="board-column" aria-label="Game board and result">
+    <section class="board-column" aria-label="Game board">
       <section class="card board-card" aria-labelledby="board-title">
         <div class="board-heading">
           <div><h3 id="board-title">Game board</h3><p>${state.phase === 'placeCharacters' ? 'Place characters on perimeter points.' : state.phase === 'placeBarriers' ? 'Place only a segment offered by the engine.' : `Current player: ${escapeHtml(currentPlayer)}`}</p></div>
@@ -1410,7 +1393,6 @@ function renderGame(): string {
         <div class="board-viewport">${board}</div>
         <p class="board-help" id="board-instruction" tabindex="-1" aria-live="polite">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
       </section>
-      ${renderResult(state)}
     </section>
     <aside class="roster-column" aria-label="Shared character roster">
       ${renderCharacterStatus(state)}
@@ -1422,9 +1404,7 @@ function renderGame(): string {
         <h3 id="controls-title">Game controls</h3>
         <div id="phase-controls">${phaseControls}</div>
       </section>
-      ${renderScores(state)}
       ${renderStacksAndBarriers(state)}
-      ${renderLog(state)}
     </aside>
   </main>`;
 }

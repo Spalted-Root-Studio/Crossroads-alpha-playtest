@@ -266,8 +266,8 @@ registerAction({
       .filter((id) => state.characters[id]!.status === 'eliminated')
       .flatMap((characterId) => destinations.map((to) => ({ characterId, to })));
   },
-  resolve: (draft, _actorId, target) => {
-    returnCharacter(draft, targetString(target, 'characterId'), targetPosition(target, 'to'), 'ready');
+  resolve: (draft, actorId, target) => {
+    returnCharacter(draft, targetString(target, 'characterId'), targetPosition(target, 'to'), 'ready', false, actorId);
   },
 });
 
@@ -431,8 +431,8 @@ registerAction({
       .filter((id) => state.characters[id]!.status === 'eliminated')
       .flatMap((characterId) => destinations.map((to) => ({ characterId, to })));
   },
-  resolve: (draft, _actorId, target) => {
-    returnCharacter(draft, targetString(target, 'characterId'), targetPosition(target, 'to'), 'exhausted', true);
+  resolve: (draft, actorId, target) => {
+    returnCharacter(draft, targetString(target, 'characterId'), targetPosition(target, 'to'), 'exhausted', true, actorId);
   },
 });
 

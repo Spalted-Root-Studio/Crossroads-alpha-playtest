@@ -70,7 +70,12 @@ export interface CharacterGameReport {
   eliminationsCaused: number;
   eliminationsSuffered: number;
   restorationCount: number;
+  revivalsEnacted: number;
   movementCount: number;
+  cardStackInteractionCount: number;
+  barrierInteractionCount: number;
+  successfulAbilityCheckCount: number;
+  failedAbilityCheckCount: number;
   interactionEventParticipationCount: number;
   interactionInvolved: boolean;
   claimOpportunityCount: number;
@@ -134,7 +139,12 @@ interface CharacterActivity {
   eliminationsCaused: number;
   eliminationsSuffered: number;
   restorationCount: number;
+  revivalsEnacted: number;
   movementCount: number;
+  cardStackInteractionCount: number;
+  barrierInteractionCount: number;
+  successfulAbilityCheckCount: number;
+  failedAbilityCheckCount: number;
   interactionEventParticipationCount: number;
   interactionInvolved: boolean;
   claimOpportunityCount: number;
@@ -209,7 +219,12 @@ function activityMetrics(state: GameState): ActivityMetrics {
         eliminationsCaused: 0,
         eliminationsSuffered: 0,
         restorationCount: 0,
+        revivalsEnacted: 0,
         movementCount: 0,
+        cardStackInteractionCount: 0,
+        barrierInteractionCount: 0,
+        successfulAbilityCheckCount: 0,
+        failedAbilityCheckCount: 0,
         interactionEventParticipationCount: 0,
         interactionInvolved: false,
         claimOpportunityCount: 0,
@@ -259,6 +274,24 @@ function activityMetrics(state: GameState): ActivityMetrics {
     }
     if (entry.type === 'check') {
       const actorId = readCharacterId(entry.data?.characterId, 'Action check');
+      const roll = entry.data?.roll;
+      const total = entry.data?.total;
+      const dc = entry.data?.dc;
+      if (
+        typeof roll !== 'number' ||
+        !Number.isInteger(roll) ||
+        roll < 1 ||
+        roll > 20 ||
+        typeof total !== 'number' ||
+        !Number.isInteger(total) ||
+        typeof dc !== 'number' ||
+        !Number.isFinite(dc)
+      ) {
+        throw new Error('Cannot build game report: an ability-check event has invalid roll, total, or DC data.');
+      }
+      const checkMetric = requireMetric(actorId, 'ability-check event');
+      if (roll === 20 || (roll !== 1 && total >= dc)) checkMetric.successfulAbilityCheckCount++;
+      else checkMetric.failedAbilityCheckCount++;
       const targets = characterReferences(entry.data?.target).filter((id) => id !== actorId);
       if (targets.length > 0) recordInteraction([actorId, ...targets]);
     }
@@ -274,6 +307,24 @@ function activityMetrics(state: GameState): ActivityMetrics {
     if (entry.type === 'restore' && !wasRolledBack(index)) {
       const characterId = readCharacterId(entry.data?.characterId, 'Restore event');
       requireMetric(characterId, 'Restore event').restorationCount++;
+    }
+    if (entry.type === 'return' && !wasRolledBack(index) && entry.data?.actorId !== undefined) {
+      const actorId = readCharacterId(entry.data.actorId, 'Revive/Undeath return event actor');
+      requireMetric(actorId, 'Revive/Undeath return event actor').revivalsEnacted++;
+    }
+    if (
+      (entry.type === 'deceive' || entry.type === 'tradeReveal' || entry.type === 'destroy') &&
+      !wasRolledBack(index)
+    ) {
+      const characterId = readCharacterId(entry.data?.characterId, 'card-stack interaction event');
+      requireMetric(characterId, 'card-stack interaction event').cardStackInteractionCount++;
+    }
+    if (
+      (entry.type === 'reshape' || entry.type === 'protect' || entry.type === 'barrierReplace') &&
+      !wasRolledBack(index)
+    ) {
+      const characterId = readCharacterId(entry.data?.characterId, 'barrier interaction event');
+      requireMetric(characterId, 'barrier interaction event').barrierInteractionCount++;
     }
     if (entry.type === 'eliminate' && !wasRolledBack(index)) {
       const victimId = readCharacterId(entry.data?.characterId, 'elimination event');
@@ -512,7 +563,12 @@ export function buildGameReport(state: GameState, options: GameReportOptions): G
       eliminationsCaused: metric.eliminationsCaused,
       eliminationsSuffered: metric.eliminationsSuffered,
       restorationCount: metric.restorationCount,
+      revivalsEnacted: metric.revivalsEnacted,
       movementCount: metric.movementCount,
+      cardStackInteractionCount: metric.cardStackInteractionCount,
+      barrierInteractionCount: metric.barrierInteractionCount,
+      successfulAbilityCheckCount: metric.successfulAbilityCheckCount,
+      failedAbilityCheckCount: metric.failedAbilityCheckCount,
       interactionEventParticipationCount: metric.interactionEventParticipationCount,
       interactionInvolved: metric.interactionInvolved,
       claimOpportunityCount: metric.claimOpportunityCount,

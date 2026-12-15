@@ -267,6 +267,7 @@ export function returnCharacter(
   to: Pos,
   status: 'ready' | 'exhausted',
   excludeFromRestore = false,
+  actorId?: string,
 ): void {
   const c = draft.characters[characterId]!;
   c.status = status;
@@ -275,7 +276,12 @@ export function returnCharacter(
   c.enhancedMovementUsed = false;
   if (excludeFromRestore) draft.restoreExclusions = [...new Set([...draft.restoreExclusions, characterId])];
   removeTemporaryBarrierOf(draft, characterId);
-  log(draft, 'return', `${charName(draft, characterId)} returns ${status} at ${to}`, { characterId, to, status });
+  log(draft, 'return', `${charName(draft, characterId)} returns ${status} at ${to}`, {
+    characterId,
+    to,
+    status,
+    ...(actorId === undefined ? {} : { actorId }),
+  });
   if (draft.endWindow && inPlay(draft).length > 1) {
     draft.endWindow = null;
     log(draft, 'endWindow', 'The final-round window is cancelled');
