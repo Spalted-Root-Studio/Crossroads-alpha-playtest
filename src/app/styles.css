@@ -1222,6 +1222,53 @@ select:focus-visible,
   line-height: 1.45;
 }
 
+.balance-profile-panel {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.balance-profile-panel > p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.balance-progress-label {
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.balance-profile-panel progress {
+  width: 100%;
+  min-height: 1.1rem;
+  accent-color: var(--forest-light);
+}
+
+.balance-profile-results {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding-left: 1.5rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.balance-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.balance-profile-actions .toolbar-button {
+  border-color: #77877b;
+  color: #2c4035;
+  background: #edf1eb;
+}
+
+.balance-profile-actions .toolbar-button:hover:not(:disabled) {
+  color: #fff;
+  background: var(--forest-light);
+}
+
 .table-scroll {
   overflow-x: auto;
 }

@@ -31,6 +31,13 @@ import { heroReferenceForId, type HeroArchetype, type HeroReference } from './he
 import { characterTokenArt } from './token-art';
 import { buildGameReport } from '../simulation/report';
 import {
+  BALANCE_VALIDATION_PROFILES,
+  type BalanceProfileWorkerRequest,
+  type BalanceProfileWorkerResponse,
+  type BalanceValidationProfile,
+} from '../simulation/profiles';
+import type { SimulationBatchReport } from '../simulation/batch';
+import {
   applyCommand,
   commandHistorySteps,
   deserializeReplay,
@@ -48,8 +55,24 @@ import './hero-reference.css';
 type BoardCommandType = 'move' | 'dash' | 'bonusMove';
 type BoardMode = BoardCommandType | 'action';
 type ActionCommand = Extract<Command, { type: 'action' }>;
-type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history';
+type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history' | 'balance';
 type CharacterDefinition = GameConfig['characters'][number];
+type BalanceProfileRunPhase = 'idle' | 'running' | 'cancelling' | 'cancelled' | 'complete' | 'error';
+interface CompletedBalanceProfile {
+  profile: BalanceValidationProfile;
+  report: SimulationBatchReport;
+}
+interface BalanceProfileRunState {
+  phase: BalanceProfileRunPhase;
+  completed: CompletedBalanceProfile[];
+  activeProfileId: string | null;
+  profileIndex: number;
+  gamesCompleted: number;
+  gamesTotal: number;
+  error: string | null;
+  exportMessage: string | null;
+  exportedProfileCount: number;
+}
 type BoardSelection =
   | { kind: 'command'; command: Command; label: string; style: 'placement' | 'movement' | 'target' }
   | { kind: 'action-character'; characterId: string; label: string; style: 'target' }
@@ -96,6 +119,18 @@ let autoplayBots = false;
 let botSpeedMs = 400;
 let botTimer: number | null = null;
 let activeLearningPanel: LearningPanelName | null = null;
+let profileWorker: Worker | null = null;
+let balanceProfileRun: BalanceProfileRunState = {
+  phase: 'idle',
+  completed: [],
+  activeProfileId: null,
+  profileIndex: 0,
+  gamesCompleted: 0,
+  gamesTotal: 0,
+  error: null,
+  exportMessage: null,
+  exportedProfileCount: 0,
+};
 
 function escapeHtml(value: string): string {
   return value
@@ -1431,6 +1466,219 @@ function announceSelectedHero(state: GameState, id: string): void {
   announcement.textContent = `Selected ${reference.name}, ${reference.tier}. ${action}. Dash DC ${dashDifficultyClass(state, id)}. Status ${character.status.toUpperCase()}.`;
 }
 
+function balanceProgressText(): string {
+  switch (balanceProfileRun.phase) {
+    case 'idle':
+      return 'Run the seven reproducible M11 profiles. Completed reports stay in memory until you export them or reload the page.';
+    case 'running': {
+      const profile = BALANCE_VALIDATION_PROFILES.find(({ id }) => id === balanceProfileRun.activeProfileId);
+      return profile
+        ? `Profile ${balanceProfileRun.profileIndex} of ${BALANCE_VALIDATION_PROFILES.length}: ${profile.label}, game ${balanceProfileRun.gamesCompleted} of ${balanceProfileRun.gamesTotal}.`
+        : balanceProfileRun.completed.length
+          ? `${balanceProfileRun.completed.length} of ${BALANCE_VALIDATION_PROFILES.length} profiles complete. Starting the next profile.`
+          : 'Starting the balance profile run.';
+    }
+    case 'cancelling':
+      return `Cancelling after the current game. ${balanceProfileRun.completed.length} complete ${balanceProfileRun.completed.length === 1 ? 'profile is' : 'profiles are'} retained.`;
+    case 'cancelled':
+      return `Run cancelled during profile ${balanceProfileRun.profileIndex} after ${balanceProfileRun.gamesCompleted} games in it. ${balanceProfileRun.completed.length} complete ${balanceProfileRun.completed.length === 1 ? 'profile is' : 'profiles are'} retained for export.`;
+    case 'complete':
+      return `All ${balanceProfileRun.completed.length} balance profiles are complete and ready to export.`;
+    case 'error':
+      return `Profile run stopped with an error. ${balanceProfileRun.completed.length} complete ${balanceProfileRun.completed.length === 1 ? 'profile is' : 'profiles are'} retained for export. ${balanceProfileRun.error ?? ''}`;
+  }
+}
+
+function balanceGamesCompleted(): number {
+  const completedPriorProfiles = balanceProfileRun.completed.reduce(
+    (total, { report }) => total + report.config.games,
+    0,
+  );
+  return completedPriorProfiles + balanceProfileRun.gamesCompleted;
+}
+
+function renderBalanceProfileContent(): string {
+  const totalGames = BALANCE_VALIDATION_PROFILES.reduce((total, profile) => total + profile.options.games, 0);
+  const isRunning = balanceProfileRun.phase === 'running' || balanceProfileRun.phase === 'cancelling';
+  return `<div class="balance-profile-panel" id="balance-profile-content">
+    <p>Run the named M11 screening profiles locally. They are bot-only probes, not balance recommendations. The 700 games, especially Plan ahead, may take a long time; keep this page open.</p>
+    <p id="balance-run-status" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(balanceProgressText())}</p>
+    <label class="balance-progress-label" for="balance-progress">Games processed</label>
+    <progress id="balance-progress" max="${totalGames}" value="${balanceGamesCompleted()}"></progress>
+    <p class="balance-progress-count">${balanceGamesCompleted()} of ${totalGames} scheduled games · ${balanceProfileRun.completed.length} of ${BALANCE_VALIDATION_PROFILES.length} profiles complete</p>
+    ${balanceProfileRun.completed.length
+      ? `<h3>Completed profile reports</h3><ol class="balance-profile-results">${balanceProfileRun.completed
+          .map(({ profile, report }) => `<li><strong>${escapeHtml(profile.label)}</strong> · ${escapeHtml(profile.id)} · ${report.summary.completedGames} completed, ${report.summary.unfinishedGames} unfinished of ${report.summary.gameSamples}; engine ${escapeHtml(report.engineVersion)}, ruleset ${escapeHtml(report.playtestRuleset.version)}, rulebook ${escapeHtml(report.rulebookCommit)}</li>`)
+          .join('')}</ol>`
+      : '<p class="empty-note">No complete profile reports yet.</p>'}
+    ${balanceProfileRun.exportMessage ? `<p>${escapeHtml(balanceProfileRun.exportMessage)}</p>` : ''}
+    <div class="balance-profile-actions">
+      ${isRunning
+        ? `<button id="balance-cancel" type="button" class="toolbar-button" data-ui-action="cancel-balance-profiles" aria-label="Cancel balance profile run" ${balanceProfileRun.phase === 'cancelling' ? 'disabled' : ''}>${balanceProfileRun.phase === 'cancelling' ? 'Cancelling…' : 'Cancel run'}</button>`
+        : `<button id="balance-run" type="button" class="toolbar-button" data-ui-action="run-balance-profiles">${balanceProfileRun.phase === 'idle' ? 'Run profiles' : 'Run profiles again'}</button>`}
+      <button id="balance-export" type="button" class="toolbar-button" data-ui-action="export-balance-profiles" ${balanceProfileRun.completed.length === 0 ? 'disabled' : ''}>Export completed reports</button>
+    </div>
+    <p class="game-report-note">Each report records its actual options, seed range, engine/rulebook/ruleset stamps, and per-game cap outcomes. No data is uploaded; export is a local download you start.</p>
+  </div>`;
+}
+
+function updateBalanceProfilePanel(): void {
+  const content = document.querySelector<HTMLElement>('#balance-profile-content');
+  if (!content) return;
+  const focusedId =
+    document.activeElement instanceof HTMLElement && content.contains(document.activeElement)
+      ? document.activeElement.id
+      : null;
+  content.outerHTML = renderBalanceProfileContent();
+  if (focusedId) {
+    const replacement = document.getElementById(focusedId);
+    if (replacement && !(replacement instanceof HTMLButtonElement && replacement.disabled)) replacement.focus();
+    else document.querySelector<HTMLElement>('#learning-panel-title')?.focus();
+  }
+}
+
+function updateBalanceProgress(response: Extract<BalanceProfileWorkerResponse, { type: 'progress' }>): void {
+  balanceProfileRun.activeProfileId = response.profileId;
+  balanceProfileRun.profileIndex = response.profileIndex;
+  balanceProfileRun.gamesCompleted = response.gamesCompleted;
+  balanceProfileRun.gamesTotal = response.gamesTotal;
+  const status = document.querySelector<HTMLElement>('#balance-run-status');
+  if (status) status.textContent = balanceProgressText();
+  const progress = document.querySelector<HTMLProgressElement>('#balance-progress');
+  if (progress) progress.value = balanceGamesCompleted();
+  const count = document.querySelector<HTMLElement>('.balance-progress-count');
+  if (count) {
+    const total = BALANCE_VALIDATION_PROFILES.reduce((sum, profile) => sum + profile.options.games, 0);
+    count.textContent = `${balanceGamesCompleted()} of ${total} scheduled games · ${balanceProfileRun.completed.length} of ${BALANCE_VALIDATION_PROFILES.length} profiles complete`;
+  }
+}
+
+function handleBalanceProfileMessage(response: BalanceProfileWorkerResponse): void {
+  switch (response.type) {
+    case 'progress':
+      updateBalanceProgress(response);
+      return;
+    case 'profile-complete':
+      balanceProfileRun.completed.push({ profile: response.profile, report: response.report });
+      balanceProfileRun.exportMessage = null;
+      balanceProfileRun.gamesCompleted = 0;
+      balanceProfileRun.activeProfileId = null;
+      updateBalanceProfilePanel();
+      return;
+    case 'complete':
+      balanceProfileRun.phase = 'complete';
+      balanceProfileRun.gamesCompleted = 0;
+      profileWorker?.terminate();
+      profileWorker = null;
+      updateBalanceProfilePanel();
+      return;
+    case 'cancelled':
+      balanceProfileRun.activeProfileId = response.profileId;
+      balanceProfileRun.profileIndex = response.profileIndex;
+      balanceProfileRun.gamesCompleted = response.gamesCompleted;
+      balanceProfileRun.gamesTotal = response.gamesTotal;
+      balanceProfileRun.phase = 'cancelled';
+      profileWorker?.terminate();
+      profileWorker = null;
+      updateBalanceProfilePanel();
+      return;
+    case 'error':
+      balanceProfileRun.phase = 'error';
+      balanceProfileRun.error = response.message;
+      profileWorker?.terminate();
+      profileWorker = null;
+      updateBalanceProfilePanel();
+      return;
+  }
+}
+
+function failBalanceProfileRun(message: string): void {
+  balanceProfileRun.phase = 'error';
+  balanceProfileRun.error = message;
+  profileWorker?.terminate();
+  profileWorker = null;
+  updateBalanceProfilePanel();
+}
+
+function startBalanceProfileRun(): void {
+  if (profileWorker) throw new Error('A balance profile run is already active.');
+  if (
+    balanceProfileRun.completed.length > 0 &&
+    balanceProfileRun.exportedProfileCount < balanceProfileRun.completed.length &&
+    !window.confirm('Start a new run and discard the current unexported profile reports?')
+  ) {
+    return;
+  }
+  balanceProfileRun = {
+    phase: 'running',
+    completed: [],
+    activeProfileId: null,
+    profileIndex: 0,
+    gamesCompleted: 0,
+    gamesTotal: BALANCE_VALIDATION_PROFILES.reduce((total, profile) => total + profile.options.games, 0),
+    error: null,
+    exportMessage: null,
+    exportedProfileCount: 0,
+  };
+  activeLearningPanel = 'balance';
+  try {
+    profileWorker = new Worker(new URL('../simulation/profile-worker.ts', import.meta.url), { type: 'module' });
+    profileWorker.onmessage = (event: MessageEvent<BalanceProfileWorkerResponse>) => handleBalanceProfileMessage(event.data);
+    profileWorker.onerror = (event: ErrorEvent) => {
+      failBalanceProfileRun(event.message || 'The balance profile worker could not run.');
+    };
+    profileWorker.onmessageerror = () => failBalanceProfileRun('The balance profile worker sent an unreadable message.');
+    render({ focus: '#learning-panel-title' });
+    const request: BalanceProfileWorkerRequest = { type: 'start' };
+    profileWorker.postMessage(request);
+  } catch (error) {
+    profileWorker?.terminate();
+    profileWorker = null;
+    balanceProfileRun.phase = 'error';
+    balanceProfileRun.error = error instanceof Error ? error.message : 'The balance profile runner could not start.';
+    render({ focus: '#learning-panel-title' });
+  }
+}
+
+function cancelBalanceProfileRun(): void {
+  if (!profileWorker || balanceProfileRun.phase !== 'running') return;
+  balanceProfileRun.phase = 'cancelling';
+  const request: BalanceProfileWorkerRequest = { type: 'cancel' };
+  profileWorker.postMessage(request);
+  const status = document.querySelector<HTMLElement>('#balance-run-status');
+  if (status) status.textContent = balanceProgressText();
+  updateBalanceProfilePanel();
+}
+
+function exportBalanceProfileResults(): void {
+  if (balanceProfileRun.completed.length === 0) {
+    throw new Error('Complete at least one balance profile before exporting reports.');
+  }
+  const bundle = {
+    format: 'crossroads-balance-validation-run',
+    schemaVersion: 1,
+    status: balanceProfileRun.phase,
+    profilesExpected: BALANCE_VALIDATION_PROFILES.length,
+    profilesCompleted: balanceProfileRun.completed.map(({ profile, report }) => ({
+      id: profile.id,
+      label: profile.label,
+      question: profile.question,
+      options: profile.options,
+      report,
+    })),
+  };
+  const blob = new Blob([`${JSON.stringify(bundle, null, 2)}\n`], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `crossroads-balance-profiles-${bundle.profilesCompleted.length}-of-${bundle.profilesExpected}.json`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  balanceProfileRun.exportedProfileCount = balanceProfileRun.completed.length;
+  balanceProfileRun.exportMessage = 'The local report download was started.';
+  updateBalanceProfilePanel();
+}
+
 function renderLearningPanel(): string {
   if (!activeLearningPanel) return '';
 
@@ -1440,10 +1688,13 @@ function renderLearningPanel(): string {
     stats: { title: 'Stats', eyebrow: 'Live scores and game report' },
     replay: { title: 'Replay', eyebrow: 'Browse deterministic command history' },
     history: { title: 'History', eyebrow: 'Events and command cursor' },
+    balance: { title: 'Balance profiles', eyebrow: 'Local M11 screening runs' },
   };
   const { title, eyebrow } = details[activeLearningPanel];
-  const content = activeLearningPanel === 'tutorial'
-    ? `<ol class="learning-steps">
+  const content = activeLearningPanel === 'balance'
+    ? renderBalanceProfileContent()
+    : activeLearningPanel === 'tutorial'
+      ? `<ol class="learning-steps">
         <li><h3>Set up</h3><p>Choose the seats, character-selection method, and Core-only or Mixed pool in setup, then start the game. This guide and the Rules reference are available before play.</p></li>
         <li><h3>Follow the turn prompt</h3><p>The active prompt names the current phase and the next decision. Use it together with the controls in Game controls.</p></li>
         <li><h3>Choose highlighted options</h3><p>Highlighted board destinations and targets are the engine-generated legal choices for the current decision. Select one of those choices; the highlights update as the game advances.</p></li>
@@ -1619,6 +1870,7 @@ function render(options: { focus?: string } = {}): void {
     <button id="toolbar-stats" type="button" class="toolbar-button" data-learning-action="stats" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'stats'}">Stats</button>
     <button id="toolbar-replay" type="button" class="toolbar-button" data-learning-action="replay" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'replay'}">Replay</button>
     <button id="toolbar-history" type="button" class="toolbar-button" data-learning-action="history" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'history'}">History</button>
+    <button id="toolbar-balance" type="button" class="toolbar-button" data-learning-action="balance" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'balance'}">Balance profiles</button>
     <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
     <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
     <button type="button" class="toolbar-button" data-ui-action="save" ${!session ? 'disabled' : ''}>Save in browser</button>
@@ -1842,6 +2094,15 @@ function executeUiAction(action: string): void {
         render({ focus: '#feedback' });
         return;
       }
+      case 'run-balance-profiles':
+        startBalanceProfileRun();
+        return;
+      case 'cancel-balance-profiles':
+        cancelBalanceProfileRun();
+        return;
+      case 'export-balance-profiles':
+        exportBalanceProfileResults();
+        return;
       case 'step-bot':
         if (!session) throw new Error('Start a game before stepping a bot.');
         clearBotTimer();
@@ -2082,6 +2343,18 @@ app.addEventListener('click', (event) => {
     if (!closingPanel) return;
     activeLearningPanel = null;
     render({ focus: `#toolbar-${closingPanel}` });
+    return;
+  }
+  if (action === 'balance') {
+    if (activeLearningPanel === 'balance') {
+      activeLearningPanel = null;
+      render({ focus: '#toolbar-balance' });
+    } else if (balanceProfileRun.phase === 'idle') {
+      startBalanceProfileRun();
+    } else {
+      activeLearningPanel = 'balance';
+      render({ focus: '#learning-panel-title' });
+    }
     return;
   }
   if (!['tutorial', 'rules', 'stats', 'replay', 'history'].includes(action)) return;
