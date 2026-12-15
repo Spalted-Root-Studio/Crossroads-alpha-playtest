@@ -612,7 +612,9 @@ function applyCommandInternal(state: GameState, cmd: Command, decision?: BotDeci
           ? 'Obstruction-focused'
           : decision.strategy === 'planAhead'
             ? 'Plan ahead'
-            : 'Hybrid';
+            : decision.strategy === 'strategicMonteCarlo'
+              ? 'Strategic Monte Carlo'
+              : 'Hybrid';
     draft.log.push({
       turn: state.turn,
       player,

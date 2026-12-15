@@ -14,7 +14,11 @@ import {
   type BotStrategy,
   type GameConfig,
 } from '../engine';
-import { chooseBotCommand } from '../ai/bots';
+import {
+  chooseBotCommand,
+  resolveStrategicMonteCarloConfig,
+  type StrategicMonteCarloConfigOverrides,
+} from '../ai/bots';
 import {
   ESTIMATED_SECONDS_PER_TURN,
   buildImpactSubscores,
@@ -44,6 +48,7 @@ export interface SimulationOptions {
   turnLimit: number;
   /** Omit to use the engine's seeded setup d20 roll. */
   barrierCount?: number;
+  strategicMonteCarlo?: StrategicMonteCarloConfigOverrides;
 }
 
 export interface SimulationConfigReport extends Omit<SimulationOptions, 'barrierCount'> {
@@ -142,7 +147,7 @@ export interface GameActionCountSummary {
 
 export interface SimulationBatchReport {
   format: 'crossroads-offline-simulation';
-  schemaVersion: 3;
+  schemaVersion: 4;
   engineVersion: string;
   rulebookCommit: string;
   playtestRuleset: typeof PLAYTEST_RULESET;
@@ -218,7 +223,13 @@ export function validateSimulationOptions(options: SimulationOptions): Simulatio
   assertIntegerRange(options.commandLimit, 1, 1_000_000, 'Command limit');
   assertIntegerRange(options.turnLimit, 1, 100_000, 'Turn limit');
   if (options.barrierCount !== undefined) assertIntegerRange(options.barrierCount, 0, 20, 'Barrier count');
-  return { ...options, strategies: [...options.strategies] };
+  return {
+    ...options,
+    strategies: [...options.strategies],
+    ...(options.strategicMonteCarlo === undefined && !options.strategies.includes('strategicMonteCarlo')
+      ? {}
+      : { strategicMonteCarlo: resolveStrategicMonteCarloConfig(options.strategicMonteCarlo) }),
+  };
 }
 
 function createConfig(options: SimulationOptions, seed: number): GameConfig {
@@ -292,7 +303,7 @@ function runGame(
     if (seat.controller !== 'bot') {
       throw new Error(`Simulation seat ${player + 1} is not controlled by a bot.`);
     }
-    const choice = chooseBotCommand(state, seat.strategy);
+    const choice = chooseBotCommand(state, seat.strategy, options.strategicMonteCarlo);
     const result = applyBotDecision(state, {
       type: 'botDecision',
       strategy: seat.strategy,
@@ -579,7 +590,7 @@ function buildBatchReport(options: SimulationOptions, games: GameReport[]): Simu
   };
   return {
     format: 'crossroads-offline-simulation',
-    schemaVersion: 3,
+    schemaVersion: 4,
     engineVersion: ENGINE_VERSION,
     rulebookCommit: RULEBOOK.commit,
     playtestRuleset: PLAYTEST_RULESET,
@@ -655,6 +666,8 @@ function strategyLabel(strategy: BotStrategy): string {
       return 'Obstruction-focused';
     case 'planAhead':
       return 'Plan ahead';
+    case 'strategicMonteCarlo':
+      return 'Strategic Monte Carlo';
   }
 }
 
@@ -722,8 +735,14 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
     `Roster: ${config.characterPool}, ${config.characterCount} selected${warriorRosterDescription ? `, ${warriorRosterDescription}` : ''}; stack size: ${config.stackSize}; barriers: ${barrierDescription}`,
     `Limits per game: ${config.commandLimit} commands, ${config.turnLimit} turns; engine ${report.engineVersion}; ruleset ${report.playtestRuleset.id}@${report.playtestRuleset.version}; amendments ${report.playtestRuleset.amendments.map(({ id }) => id).join(', ')}; rulebook ${report.rulebookCommit}`,
     `End reasons: ${reasonCounts || 'none'}`,
-    'Per-game outcomes:',
   ];
+  if (config.strategicMonteCarlo) {
+    const budget = config.strategicMonteCarlo;
+    lines.push(
+      `Strategic Monte Carlo budget: ${budget.candidateCount} candidates × ${budget.rollouts} rollouts; ${budget.rolloutPolicy}; caps ${budget.maxRolloutCommands} commands/${budget.maxRolloutTurns} turns; weights win=${budget.winWeight}, score-diff=${budget.scoreDifferentialWeight}, final-score=${budget.finalScoreWeight}, rank=${budget.finishingPositionWeight}, tactical=${budget.tacticalWeight}, position=${budget.positionalWeight}`,
+    );
+  }
+  lines.push('Per-game outcomes:');
 
   for (const game of games) {
     lines.push(

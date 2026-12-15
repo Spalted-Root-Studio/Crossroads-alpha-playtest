@@ -189,6 +189,8 @@ function botStrategyName(strategy: BotStrategy): string {
       return 'Obstruction-focused';
     case 'planAhead':
       return 'Plan ahead';
+    case 'strategicMonteCarlo':
+      return 'Strategic Monte Carlo';
   }
 }
 
@@ -769,6 +771,7 @@ function renderSetup(): string {
           <option value="pointFocused">Point-focused</option>
           <option value="obstructionFocused">Obstruction-focused</option>
           <option value="planAhead">Plan ahead</option>
+          <option value="strategicMonteCarlo">Strategic Monte Carlo</option>
         </select>
       </label>
     </div>`;
@@ -782,7 +785,7 @@ function renderSetup(): string {
     <section class="setup-card" aria-labelledby="setup-title">
       <div class="eyebrow">Local hot-seat playtest</div>
       <h2 id="setup-title">Set up a Crossroads game</h2>
-      <p class="setup-intro">Assign each seat as human or bot, and choose a strategy independently for every bot. Bots use only engine-approved commands and deterministic seeded choices.</p>
+      <p class="setup-intro">Assign each seat as human or bot, and choose a strategy independently for every bot. Bots use only engine-approved commands and deterministic seeded choices. Strategic Monte Carlo uses configurable tactical pruning and seeded rollout budgets.</p>
       <form id="setup-form">
         <div class="setup-grid">
           <fieldset class="setup-section">
