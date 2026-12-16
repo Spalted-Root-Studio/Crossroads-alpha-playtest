@@ -2,7 +2,9 @@ import {
   apply,
   actionTargets,
   cardPoints,
+  canActivateCharacter,
   canMoveOrAct,
+  dashDestinations,
   decisionPlayerIndex,
   isOccupied,
   isSegmentBlocked,
@@ -10,17 +12,20 @@ import {
   neighbors,
   normalMoveDestinations,
   randInt,
+  restoreCandidates,
   rollD20,
   segKey,
   SIZE,
   type BotStrategy,
   type Command,
   type GameState,
+  type StrategicMonteCarloDecisionDiagnostics,
 } from '../engine';
 
 export interface BotChoice {
   command: Command;
   rationale: string;
+  strategicMonteCarloDiagnostics?: StrategicMonteCarloDecisionDiagnostics;
 }
 
 export interface StrategicMonteCarloConfig {
@@ -340,6 +345,7 @@ function chooseHybrid(state: GameState, commands: Command[]): BotChoice {
 }
 
 const PLAN_AHEAD_COMMAND_LIMIT = 10;
+const PLAN_AHEAD_TERMINAL_WIN_VALUE = 1_000_000;
 
 function planAheadStateValue(state: GameState, rootPlayer: number): number {
   if (state.result) {
@@ -430,7 +436,7 @@ function openDistancesToStacks(state: GameState, start: number): Map<number, num
     if (targets.has(position)) distances.set(position, distanceByPosition[position]!);
     for (const next of neighbors(position)) {
       if (distanceByPosition[next] !== -1 || isSegmentBlocked(state, segKey(position, next))) continue;
-      if (!targets.has(next) && isOccupied(state, next)) continue;
+      if (isOccupied(state, next)) continue;
       distanceByPosition[next] = distanceByPosition[position]! + 1;
       queue.push(next);
     }
@@ -438,36 +444,87 @@ function openDistancesToStacks(state: GameState, start: number): Map<number, num
   return distances;
 }
 
-function rolloutPositionValue(state: GameState): number {
+interface PlayerPositionPotential {
+  value: number;
+  readyHeroes: number;
+  actionOptions: number;
+  reachableStacks: number;
+}
+
+function playerTurnDistance(state: GameState, player: number): number {
+  const currentPlayer = decisionPlayerIndex(state);
+  return (player - currentPlayer + state.players.length) % state.players.length;
+}
+
+function playerRestoreOptions(state: GameState, player: number): number {
+  const candidates = new Set(restoreCandidates(state));
+  return state.characterOrder.filter((id) => {
+    if (!candidates.has(id)) return false;
+    const reservationOwner = state.restReservations.find((reservation) => reservation.characterId === id)?.player;
+    return reservationOwner === undefined || reservationOwner === player;
+  }).length;
+}
+
+function playerPositionPotential(state: GameState, player: number): PlayerPositionPotential {
+  const perspective = player === state.currentPlayer ? state : { ...state, currentPlayer: player };
   let readyHeroes = 0;
-  let eliminatedHeroes = 0;
-  let movementOptions = 0;
-  let reachableTreasureValue = 0;
+  let actionOptions = 0;
+  const stackValues = new Map<number, number>();
   for (const id of state.characterOrder) {
     const hero = state.characters[id]!;
-    if (hero.status === 'eliminated') {
-      eliminatedHeroes++;
+    if (
+      state.phase === 'activation' &&
+      player !== state.currentPlayer &&
+      state.activation?.characterId === id
+    ) {
       continue;
     }
-    if (hero.status !== 'ready' || hero.pos === null) continue;
+    if (hero.status !== 'ready' || hero.pos === null || !canActivateCharacter(perspective, id)) continue;
+    if (!canMoveOrAct(perspective, id)) continue;
     readyHeroes++;
-    movementOptions += normalMoveDestinations(state, id).length;
-    const distances = openDistancesToStacks(state, hero.pos);
-    const bestTreasure = state.stacks.reduce((best, stack) => {
+    actionOptions += actionTargets(perspective, id).length;
+    const normalDests = new Set(normalMoveDestinations(perspective, id));
+    const dashDests = new Set(dashDestinations(perspective, id));
+    const distances = openDistancesToStacks(perspective, hero.pos);
+    for (const stack of state.stacks) {
       const top = stack.cards.at(-1);
-      if (!top) return best;
+      if (!top) continue;
       const distance = distances.get(stack.pos);
-      if (distance === undefined) return best;
-      return Math.max(best, cardPoints(top) / (distance + 1));
-    }, 0);
-    reachableTreasureValue += bestTreasure;
+      if (distance === undefined) continue;
+      const points = cardPoints(top);
+      const routeValue = points / (1 + distance * 0.7);
+      const immediateValue = Math.max(normalDests.has(stack.pos) ? points : 0, dashDests.has(stack.pos) ? points * 0.85 : 0);
+      stackValues.set(stack.pos, Math.max(stackValues.get(stack.pos) ?? 0, routeValue + immediateValue));
+    }
   }
 
-  const tradeInformationValue =
-    state.pendingTrade?.step === 'select'
-      ? Math.max(...state.pendingTrade.cards.map(cardPoints), 0)
+  const distanceToTurn = playerTurnDistance(state, player);
+  const turnAccessDiscount = 1 / (1 + distanceToTurn * 0.55);
+  const treasureAccess = [...stackValues.values()].reduce((total, value) => total + value, 0);
+  const readiness =
+    Math.min(readyHeroes, 3) * 3 +
+    Math.min(actionOptions, 6) * 0.5 +
+    Math.min(playerRestoreOptions(state, player), 2) * 1.5;
+  const tradeInformation =
+    state.pendingTrade?.step === 'select' && state.currentPlayer === player
+      ? Math.max(...state.pendingTrade.cards.map(cardPoints), 0) * 0.4
       : 0;
-  return readyHeroes * 12 - eliminatedHeroes * 18 + movementOptions * 1.5 + reachableTreasureValue * 3 + tradeInformationValue;
+  return {
+    value: (treasureAccess + readiness + tradeInformation) * turnAccessDiscount,
+    readyHeroes,
+    actionOptions,
+    reachableStacks: stackValues.size,
+  };
+}
+
+export function rolloutPositionValue(state: GameState, player: number): number {
+  const ownPotential = playerPositionPotential(state, player);
+  let bestOpponentPotential = 0;
+  for (let opponent = 0; opponent < state.players.length; opponent++) {
+    if (opponent === player) continue;
+    bestOpponentPotential = Math.max(bestOpponentPotential, playerPositionPotential(state, opponent).value);
+  }
+  return ownPotential.value - bestOpponentPotential * 0.8;
 }
 
 function rolloutStateValue(state: GameState, player: number): number {
@@ -476,37 +533,60 @@ function rolloutStateValue(state: GameState, player: number): number {
     0,
   );
   const activeCharacter = state.activation?.characterId;
-  const activeOptions = activeCharacter
-    ? normalMoveDestinations(state, activeCharacter).length +
-      actionTargets(state, activeCharacter).length * 2
-    : 0;
-  return (state.players[player]!.score - opponentScore) * 100 + rolloutPositionValue(state) + activeOptions * 4;
+  const activeOptions =
+    activeCharacter && decisionPlayerIndex(state) === player
+      ? normalMoveDestinations(state, activeCharacter).length + actionTargets(state, activeCharacter).length * 2
+      : 0;
+  return (state.players[player]!.score - opponentScore) * 100 + rolloutPositionValue(state, player) + activeOptions * 4;
 }
 
-function rolloutQuickPositionValue(state: GameState): number {
-  let value = 0;
+function quickPlayerOpportunity(state: GameState, player: number): number {
+  const perspective = player === state.currentPlayer ? state : { ...state, currentPlayer: player };
+  let readyHeroes = 0;
+  let actionOptions = 0;
+  const stackValues = new Map<number, number>();
   for (const id of state.characterOrder) {
     const hero = state.characters[id]!;
-    if (hero.status !== 'ready' || hero.pos === null) continue;
-    const nearestTreasure = state.stacks.reduce((best, stack) => {
+    if (
+      state.phase === 'activation' &&
+      player !== state.currentPlayer &&
+      state.activation?.characterId === id
+    ) {
+      continue;
+    }
+    if (hero.status !== 'ready' || hero.pos === null || !canActivateCharacter(perspective, id)) continue;
+    if (!canMoveOrAct(perspective, id)) continue;
+    readyHeroes++;
+    actionOptions += Math.min(actionTargets(perspective, id).length, 2);
+    for (const stack of state.stacks) {
       const top = stack.cards.at(-1);
-      if (!top) return best;
+      if (!top) continue;
       const hx = hero.pos! % SIZE;
       const hy = Math.floor(hero.pos! / SIZE);
       const sx = stack.pos % SIZE;
       const sy = Math.floor(stack.pos / SIZE);
       const distance = Math.max(Math.abs(hx - sx), Math.abs(hy - sy));
-      return Math.max(best, cardPoints(top) / (distance + 1));
-    }, 0);
-    value += nearestTreasure;
+      stackValues.set(stack.pos, Math.max(stackValues.get(stack.pos) ?? 0, cardPoints(top) / (distance + 1)));
+    }
   }
-  return value;
+  const access = [...stackValues.values()].reduce((sum, value) => sum + value, 0);
+  return access + Math.min(readyHeroes, 3) * 2 + actionOptions * 0.4 + Math.min(playerRestoreOptions(state, player), 2);
+}
+
+function rolloutQuickPositionValue(state: GameState, player: number): number {
+  const own = quickPlayerOpportunity(state, player);
+  let opponent = 0;
+  for (let index = 0; index < state.players.length; index++) {
+    if (index !== player) opponent = Math.max(opponent, quickPlayerOpportunity(state, index));
+  }
+  return own - opponent * 0.8;
 }
 
 function choosePlanAheadLite(
   state: GameState,
   commands: Command[],
   candidateCount: number,
+  rootPlayer = decisionPlayerIndex(state),
 ): BotChoice {
   if (!['turn', 'activation', 'trade', 'restore'].includes(state.phase)) {
     return {
@@ -517,11 +597,12 @@ function choosePlanAheadLite(
 
   const player = decisionPlayerIndex(state);
   const activeCharacter = state.activation?.characterId ?? null;
-  const currentQuickPosition = rolloutQuickPositionValue(state);
+  const currentQuickPosition = rolloutQuickPositionValue(state, rootPlayer);
   const scored = commands.map((command) => {
     const next = apply(state, command).state;
     const scoreGainForActor = next.players[player]!.score - state.players[player]!.score;
-    const quickPositionGain = rolloutQuickPositionValue(next) - currentQuickPosition;
+    const quickPositionGain =
+      (rolloutQuickPositionValue(next, rootPlayer) - currentQuickPosition) * (player === rootPlayer ? 1 : -1);
     const obstruction =
       command.type === 'action' ? obstructionImpact(state, next, activeCharacter) : 0;
     const quickValue = scoreGainForActor * 100 + quickPositionGain * 8 + obstruction * 5;
@@ -566,60 +647,396 @@ function rolloutChoice(
     : choosePlanAheadLite(state, commands, candidateCount);
 }
 
-function rolloutSeed(state: GameState, command: Command, rolloutIndex: number): number {
-  return hash(
-    `${state.config.seed}:${state.rng}:${state.turn}:${state.log.length}:${JSON.stringify(command)}:${rolloutIndex}`,
-  );
-}
+export type StrategicMonteCarloRolloutStatus =
+  | 'completedWin'
+  | 'completedLoss'
+  | 'completedDraw'
+  | 'truncatedCommands'
+  | 'truncatedTurns';
+type CandidateSource = keyof StrategicMonteCarloDecisionDiagnostics['candidateSources'];
 
-interface RolloutOutcome {
-  completed: boolean;
-  won: boolean;
+export interface StrategicMonteCarloRolloutOutcome {
+  status: StrategicMonteCarloRolloutStatus;
   finalScore: number;
   scoreDifferential: number;
   finishingPosition: number;
+  estimatedUtility: number;
   positionalValue: number;
 }
 
-function runRollout(
+interface StrategicCandidate {
+  command: Command;
+  key: string;
+  planAheadValue: number;
+  immediateWinningLine: boolean;
+  immediateScoreValue: number;
+  defensiveValue: number;
+  positionalValue: number;
+  tacticalValue: number;
+  sources: Set<CandidateSource>;
+}
+
+interface EvaluatedStrategicCandidate extends StrategicCandidate {
+  value: number;
+  completedRollouts: number;
+  truncatedRollouts: number;
+  observedWins: number;
+  observedLosses: number;
+  observedDraws: number;
+  observedWinRate: number | null;
+  averageScoreDifferential: number | null;
+  averageEvaluatedUtility: number;
+  averageFinalScore: number | null;
+  averageFinishingPosition: number | null;
+  averagePositionalValue: number;
+}
+
+function rolloutSeed(state: GameState, rolloutIndex: number, salt: string): number {
+  const publicState = {
+    turn: state.turn,
+    phase: state.phase,
+    currentPlayer: decisionPlayerIndex(state),
+    scores: state.players.map(({ score, claimed }) => [score, claimed.length]),
+    characters: state.characterOrder.map((id) => {
+      const character = state.characters[id]!;
+      return [id, character.status, character.pos];
+    }),
+    stacks: state.stacks.map((stack) => [stack.pos, stack.cards.length, stack.cards.at(-1)]),
+    barriers: state.barriers.map(({ seg, temporary }) => [seg, Boolean(temporary)]),
+    logLength: state.log.length,
+  };
+  return hash(`${state.config.seed}:${JSON.stringify(publicState)}:${rolloutIndex}:${salt}`);
+}
+
+export function prepareStrategicMonteCarloRolloutState(
+  state: GameState,
+  candidate: Command,
+  rolloutIndex: number,
+): GameState {
+  const immediateState = apply(state, candidate).state;
+  return {
+    ...immediateState,
+    // Apply the candidate with the actual next engine roll; sample only future randomness on the copy.
+    rng: rolloutSeed(state, rolloutIndex, 'shared-future-scenario'),
+  };
+}
+
+function finishingPosition(state: GameState, player: number): number {
+  const rootScore = state.players[player]!.score;
+  const rootCards = state.players[player]!.claimed.length;
+  return (
+    1 +
+    state.players.filter((contestant, index) => {
+      if (index === player) return false;
+      return contestant.score > rootScore || (contestant.score === rootScore && contestant.claimed.length > rootCards);
+    }).length
+  );
+}
+
+function completedRolloutStatus(state: GameState, player: number): StrategicMonteCarloRolloutStatus {
+  const winners = state.result?.winners;
+  if (!winners || winners.length === 0) throw new Error('A completed rollout has no engine-reported winners.');
+  if (winners.length > 1) return 'completedDraw';
+  return winners[0] === player ? 'completedWin' : 'completedLoss';
+}
+
+function estimatedRolloutUtility(state: GameState, player: number, scoreDifferential: number): number {
+  const scoreAdvantage = 0.5 + 0.5 * Math.tanh(scoreDifferential / 30);
+  const positionAdvantage = 0.5 + 0.5 * Math.tanh(rolloutPositionValue(state, player) / 35);
+  return 0.65 * scoreAdvantage + 0.35 * positionAdvantage;
+}
+
+export function runStrategicMonteCarloRollout(
   state: GameState,
   candidate: Command,
   rootPlayer: number,
   rolloutIndex: number,
-  config: StrategicMonteCarloConfig,
-): RolloutOutcome {
-  let rolloutState = { ...state, rng: rolloutSeed(state, candidate, rolloutIndex) };
-  rolloutState = apply(rolloutState, candidate).state;
+  configOverrides: StrategicMonteCarloConfigOverrides = {},
+): StrategicMonteCarloRolloutOutcome {
+  const config = resolveStrategicMonteCarloConfig(configOverrides);
+  const startingTurn = state.turn;
+  let rolloutState = prepareStrategicMonteCarloRolloutState(state, candidate, rolloutIndex);
   let commandCount = 1;
   while (
     !rolloutState.result &&
     commandCount < config.maxRolloutCommands &&
-    rolloutState.turn <= config.maxRolloutTurns
+    rolloutState.turn - startingTurn < config.maxRolloutTurns
   ) {
     const choice = rolloutChoice(rolloutState, config.rolloutPolicy, config.candidateCount);
     rolloutState = apply(rolloutState, choice.command).state;
     commandCount++;
   }
+
   const rootScore = rolloutState.players[rootPlayer]!.score;
-  const rootCards = rolloutState.players[rootPlayer]!.claimed.length;
   const bestOpponentScore = rolloutState.players.reduce(
     (best, player, index) => (index === rootPlayer ? best : Math.max(best, player.score)),
     0,
   );
-  const finishingPosition =
-    1 +
-    rolloutState.players.filter(
-      (player, index) =>
-        index !== rootPlayer &&
-        (player.score > rootScore || (player.score === rootScore && player.claimed.length > rootCards)),
-    ).length;
+  const scoreDifferential = rootScore - bestOpponentScore;
+  if (rolloutState.result) {
+    return {
+      status: completedRolloutStatus(rolloutState, rootPlayer),
+      finalScore: rootScore,
+      scoreDifferential,
+      finishingPosition: finishingPosition(rolloutState, rootPlayer),
+      estimatedUtility: rolloutState.result.winners.length > 1
+        ? 0.5
+        : rolloutState.result.winners[0] === rootPlayer
+          ? 1
+          : 0,
+      positionalValue: rolloutPositionValue(rolloutState, rootPlayer),
+    };
+  }
+
+  const truncatedByCommands = commandCount >= config.maxRolloutCommands;
   return {
-    completed: rolloutState.result !== null,
-    won: rolloutState.result?.winners.includes(rootPlayer) ?? false,
+    status: truncatedByCommands ? 'truncatedCommands' : 'truncatedTurns',
     finalScore: rootScore,
-    scoreDifferential: rootScore - bestOpponentScore,
-    finishingPosition,
-    positionalValue: rolloutPositionValue(rolloutState),
+    scoreDifferential,
+    finishingPosition: finishingPosition(rolloutState, rootPlayer),
+    estimatedUtility: estimatedRolloutUtility(rolloutState, rootPlayer, scoreDifferential),
+    positionalValue: rolloutPositionValue(rolloutState, rootPlayer),
+  };
+}
+
+function candidateKey(command: Command): string {
+  return `${command.type}:${JSON.stringify(command)}`;
+}
+
+function strategicDistinctKey(state: GameState, command: Command): string {
+  if (command.type === 'activate') {
+    const action = state.config.characters.find(({ id }) => id === command.characterId)?.action ?? 'passive';
+    return `hero:${command.characterId}:${action}`;
+  }
+  if (command.type === 'restore') return `restore:${command.characterId}`;
+  return command.type;
+}
+
+function tacticalCandidateEvaluations(
+  state: GameState,
+  commands: Command[],
+  rootPlayer: number,
+  config: StrategicMonteCarloConfig,
+): StrategicCandidate[] {
+  const sampleCount = Math.min(config.rollouts, 3);
+  const raw = commands.map((command) => {
+    const immediateState = apply(state, command).state;
+    const candidate: StrategicCandidate = {
+      command,
+      key: candidateKey(command),
+      planAheadValue: 0,
+      immediateWinningLine: false,
+      immediateScoreValue: 0,
+      defensiveValue: obstructionImpact(
+        state,
+        immediateState,
+        command.type === 'activate' ? command.characterId : null,
+      ),
+      positionalValue: 0,
+      tacticalValue: 0,
+      sources: new Set<CandidateSource>(),
+    };
+
+    for (let scenario = 0; scenario < sampleCount; scenario++) {
+      const sampledState =
+        scenario === 0 ? immediateState : prepareStrategicMonteCarloRolloutState(state, command, scenario);
+      const planAheadContinuation = planAheadSearch(sampledState, 2, rootPlayer);
+      if (scenario === 0 && planAheadContinuation >= PLAN_AHEAD_TERMINAL_WIN_VALUE) {
+        candidate.immediateWinningLine = true;
+      }
+      const immediateGain = scoreGain(state, immediateState, rootPlayer);
+      candidate.planAheadValue += immediateGain * 100 + planAheadContinuation;
+      candidate.immediateScoreValue += immediateGain + bestImmediatePoints(sampledState, rootPlayer);
+      candidate.positionalValue += rolloutPositionValue(sampledState, rootPlayer);
+    }
+    candidate.planAheadValue /= sampleCount;
+    candidate.immediateScoreValue /= sampleCount;
+    candidate.positionalValue /= sampleCount;
+    return candidate;
+  });
+
+  const planAheadScores = normalizeScores(raw.map(({ planAheadValue }) => planAheadValue));
+  const pointScores = normalizeScores(raw.map(({ immediateScoreValue }) => immediateScoreValue));
+  const defensiveScores = normalizeScores(raw.map(({ defensiveValue }) => defensiveValue));
+  return raw.map((candidate, index) => ({
+    ...candidate,
+    tacticalValue: planAheadScores[index]! * 0.6 + pointScores[index]! * 0.25 + defensiveScores[index]! * 0.15,
+  }));
+}
+
+function selectStrategicCandidates(
+  state: GameState,
+  candidates: StrategicCandidate[],
+  maximum: number,
+): { candidates: StrategicCandidate[]; planAheadCommandKey: string; sourceCounts: StrategicMonteCarloDecisionDiagnostics['candidateSources'] } {
+  const isDominated = (candidate: StrategicCandidate) => {
+    const values = [
+      candidate.planAheadValue,
+      candidate.immediateScoreValue,
+      candidate.defensiveValue,
+      candidate.positionalValue,
+    ];
+    return candidates.some((other) => {
+      if (other === candidate) return false;
+      const otherValues = [
+        other.planAheadValue,
+        other.immediateScoreValue,
+        other.defensiveValue,
+        other.positionalValue,
+      ];
+      return otherValues.every((value, index) => value >= values[index]!) &&
+        otherValues.some((value, index) => value > values[index]!);
+    });
+  };
+  const ordered = [...candidates].sort(
+    (left, right) =>
+      right.planAheadValue - left.planAheadValue ||
+      right.tacticalValue - left.tacticalValue ||
+      left.key.localeCompare(right.key),
+  );
+  const selected = new Map<string, StrategicCandidate>();
+  const add = (candidate: StrategicCandidate | undefined, source: CandidateSource, preserve = false) => {
+    if (!candidate || (!preserve && isDominated(candidate))) return;
+    const existing = selected.get(candidate.key);
+    if (existing) {
+      existing.sources.add(source);
+      return;
+    }
+    if (selected.size >= maximum) return;
+    candidate.sources.add(source);
+    selected.set(candidate.key, candidate);
+  };
+  const bestOf = (selector: (candidate: StrategicCandidate) => number) =>
+    [...candidates].sort(
+      (left, right) =>
+        selector(right) - selector(left) ||
+        right.planAheadValue - left.planAheadValue ||
+        left.key.localeCompare(right.key),
+    )[0];
+
+  add(ordered.find(({ immediateWinningLine }) => immediateWinningLine), 'tactical', true);
+  add(bestOf((candidate) => candidate.planAheadValue), 'tactical', true);
+  add(bestOf((candidate) => candidate.immediateScoreValue), 'immediateScore');
+  add(bestOf((candidate) => candidate.defensiveValue), 'defensive');
+  add(bestOf((candidate) => candidate.positionalValue), 'positional');
+
+  const representedPlans = new Set(
+    [...selected.values()].map((candidate) => strategicDistinctKey(state, candidate.command)),
+  );
+  for (const candidate of ordered) {
+    if (selected.size >= maximum) break;
+    if (isDominated(candidate)) continue;
+    const plan = strategicDistinctKey(state, candidate.command);
+    if (representedPlans.has(plan)) continue;
+    representedPlans.add(plan);
+    add(candidate, 'strategicallyDistinct');
+  }
+  for (const candidate of ordered) {
+    if (selected.size >= maximum) break;
+    if (isDominated(candidate)) continue;
+    add(candidate, 'tactical');
+  }
+
+  const chosen = [...selected.values()];
+  const sourceCounts: StrategicMonteCarloDecisionDiagnostics['candidateSources'] = {
+    tactical: 0,
+    immediateScore: 0,
+    defensive: 0,
+    positional: 0,
+    strategicallyDistinct: 0,
+  };
+  for (const candidate of chosen) for (const source of candidate.sources) sourceCounts[source]++;
+  return {
+    candidates: chosen,
+    planAheadCommandKey: ordered[0]!.key,
+    sourceCounts,
+  };
+}
+
+function normalizedDifferential(value: number): number {
+  return 0.5 + 0.5 * Math.tanh(value / 40);
+}
+
+function normalizedFinalScore(value: number, state: GameState): number {
+  return Math.max(0, Math.min(1, value / (state.config.stackSize * 30)));
+}
+
+function normalizedFinishingPosition(position: number, playerCount: number): number {
+  return playerCount <= 1 ? 1 : 1 - (position - 1) / (playerCount - 1);
+}
+
+function normalizedPosition(value: number): number {
+  return 0.5 + 0.5 * Math.tanh(value / 40);
+}
+
+function completedStatus(outcome: StrategicMonteCarloRolloutOutcome): outcome is StrategicMonteCarloRolloutOutcome & {
+  status: 'completedWin' | 'completedLoss' | 'completedDraw';
+} {
+  return outcome.status === 'completedWin' || outcome.status === 'completedLoss' || outcome.status === 'completedDraw';
+}
+
+function evaluateStrategicCandidate(
+  state: GameState,
+  candidate: StrategicCandidate,
+  rootPlayer: number,
+  config: StrategicMonteCarloConfig,
+): EvaluatedStrategicCandidate {
+  const outcomes = Array.from({ length: config.rollouts }, (_, rolloutIndex) =>
+    runStrategicMonteCarloRollout(state, candidate.command, rootPlayer, rolloutIndex, config),
+  );
+  const completed = outcomes.filter(completedStatus);
+  const truncated = outcomes.length - completed.length;
+  const count = (status: StrategicMonteCarloRolloutStatus) => outcomes.filter((outcome) => outcome.status === status).length;
+  const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  const observedWins = count('completedWin');
+  const observedLosses = count('completedLoss');
+  const observedDraws = count('completedDraw');
+  const completedRollouts = completed.length;
+  const averageScoreDifferential = mean(completed.map(({ scoreDifferential }) => scoreDifferential));
+  const averageFinalScore = mean(completed.map(({ finalScore }) => finalScore));
+  const averageFinishingPosition = mean(completed.map(({ finishingPosition }) => finishingPosition));
+  const averageEvaluatedUtility = mean(outcomes.map(({ estimatedUtility }) => estimatedUtility)) ?? 0;
+  const averagePositionValue = mean(outcomes.map((outcome) => outcome.positionalValue)) ?? 0;
+  const observedWinRate = completedRollouts
+    ? (observedWins + observedDraws * 0.5) / completedRollouts
+    : null;
+  const weights = [
+    config.winWeight,
+    config.scoreDifferentialWeight,
+    config.finalScoreWeight,
+    config.finishingPositionWeight,
+    config.tacticalWeight,
+    config.positionalWeight,
+  ];
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const scoreUtility = averageScoreDifferential === null ? 0.5 : normalizedDifferential(averageScoreDifferential);
+  const finalScoreUtility = averageFinalScore === null ? 0.5 : normalizedFinalScore(averageFinalScore, state);
+  const rankUtility = averageFinishingPosition === null
+    ? 0.5
+    : normalizedFinishingPosition(averageFinishingPosition, state.players.length);
+  const value = (
+    config.winWeight * averageEvaluatedUtility +
+    config.scoreDifferentialWeight * scoreUtility +
+    config.finalScoreWeight * finalScoreUtility +
+    config.finishingPositionWeight * rankUtility +
+    config.tacticalWeight * (candidate.tacticalValue / 10_000) +
+    config.positionalWeight * normalizedPosition(averagePositionValue)
+  ) / totalWeight;
+
+  return {
+    ...candidate,
+    value,
+    completedRollouts,
+    truncatedRollouts: truncated,
+    observedWins,
+    observedLosses,
+    observedDraws,
+    observedWinRate,
+    averageScoreDifferential,
+    averageEvaluatedUtility,
+    averageFinalScore,
+    averageFinishingPosition,
+    averagePositionalValue: averagePositionValue,
   };
 }
 
@@ -636,57 +1053,81 @@ function chooseStrategicMonteCarlo(
   }
   const config = resolveStrategicMonteCarloConfig(overrides);
   if (state.phase === 'activation' || state.phase === 'trade') {
-    const choice = choosePlanAheadLite(state, commands, config.candidateCount);
+    const choice = choosePlanAhead(state, commands);
     return {
       ...choice,
-      rationale: `PlanAheadLite resolves within-turn choices; Monte Carlo rollouts compare legal activations and Restore decisions at decision boundaries. ${choice.rationale}`,
+      rationale: `Plan Ahead executes tactical within-turn choices; ${choice.rationale}`,
     };
   }
-  const player = decisionPlayerIndex(state);
-  const tactical = commands.map((command) => ({
-    command,
-    point: pointValue(state, command, player).value,
-    obstruction: obstructionValue(state, command).value,
-  }));
-  const pointScores = normalizeScores(tactical.map(({ point }) => point));
-  const obstructionScores = normalizeScores(tactical.map(({ obstruction }) => obstruction));
-  const candidates = tactical
-    .map((candidate, index) => ({
-      ...candidate,
-      tacticalValue: (pointScores[index]! + obstructionScores[index]!) / 20_000,
-      stableKey: `${candidate.command.type}:${JSON.stringify(candidate.command)}`,
-    }))
-    .sort((left, right) => right.tacticalValue - left.tacticalValue || left.stableKey.localeCompare(right.stableKey))
-    .slice(0, config.candidateCount);
 
-  const evaluated = candidates.map((candidate) => {
-    const outcomes = Array.from({ length: config.rollouts }, (_, rolloutIndex) =>
-      runRollout(state, candidate.command, player, rolloutIndex, config),
-    );
-    const average = (select: (outcome: RolloutOutcome) => number) =>
-      outcomes.reduce((total, outcome) => total + select(outcome), 0) / outcomes.length;
-    const winRate = average((outcome) => Number(outcome.won));
-    const completedRollouts = outcomes.filter((outcome) => outcome.completed).length;
-    const scoreDifferential = average((outcome) => outcome.scoreDifferential);
-    const finalScore = average((outcome) => outcome.finalScore);
-    const averageFinishingPosition = average((outcome) => outcome.finishingPosition);
-    const finishingPositionUtility = state.players.length - averageFinishingPosition;
-    const positionValue = average((outcome) => outcome.positionalValue);
-    const value =
-      winRate * config.winWeight +
-      scoreDifferential * config.scoreDifferentialWeight +
-      finalScore * config.finalScoreWeight +
-      finishingPositionUtility * config.finishingPositionWeight +
-      positionValue * config.positionalWeight +
-      candidate.tacticalValue * config.tacticalWeight;
-    return { ...candidate, value, winRate, scoreDifferential, finalScore, averageFinishingPosition, completedRollouts };
-  });
-  const highest = Math.max(...evaluated.map(({ value }) => value));
-  const best = evaluated.filter(({ value }) => value === highest);
-  const choice = chooseSeeded(state, best, 'strategic-monte-carlo-tie');
+  const player = decisionPlayerIndex(state);
+  const rankedCandidates = tacticalCandidateEvaluations(state, commands, player, config);
+  const selection = selectStrategicCandidates(state, rankedCandidates, config.candidateCount);
+  const evaluated = selection.candidates
+    .map((candidate) => evaluateStrategicCandidate(state, candidate, player, config))
+    .sort((left, right) => right.value - left.value || left.key.localeCompare(right.key));
+  const highest = evaluated[0]!.value;
+  const best = evaluated.filter((candidate) => candidate.value === highest);
+  const protectedWin = evaluated.find(({ immediateWinningLine }) => immediateWinningLine);
+  const choice = protectedWin ?? chooseSeeded(state, best, 'strategic-monte-carlo-tie');
+  const selectedCandidateRank = evaluated.findIndex(({ key }) => key === choice.key) + 1;
+  const completedRollouts = evaluated.reduce((total, candidate) => total + candidate.completedRollouts, 0);
+  const truncatedRollouts = evaluated.reduce((total, candidate) => total + candidate.truncatedRollouts, 0);
+  const observedWins = evaluated.reduce((total, candidate) => total + candidate.observedWins, 0);
+  const observedLosses = evaluated.reduce((total, candidate) => total + candidate.observedLosses, 0);
+  const observedDraws = evaluated.reduce((total, candidate) => total + candidate.observedDraws, 0);
+  const completedDifferentials = evaluated.flatMap((candidate) =>
+    candidate.averageScoreDifferential === null
+      ? []
+      : Array.from({ length: candidate.completedRollouts }, () => candidate.averageScoreDifferential!),
+  );
+  const completedFinalScores = evaluated.flatMap((candidate) =>
+    candidate.averageFinalScore === null
+      ? []
+      : Array.from({ length: candidate.completedRollouts }, () => candidate.averageFinalScore!),
+  );
+  const completedFinishingPositions = evaluated.flatMap((candidate) =>
+    candidate.averageFinishingPosition === null
+      ? []
+      : Array.from({ length: candidate.completedRollouts }, () => candidate.averageFinishingPosition!),
+  );
+  const utilitySamples = evaluated.flatMap((candidate) =>
+    Array.from({ length: config.rollouts }, () => candidate.averageEvaluatedUtility),
+  );
+  const average = (values: number[]) =>
+    values.length ? values.reduce((total, value) => total + value, 0) / values.length : null;
+  const averageScoreDifferential = average(completedDifferentials);
+  const averageFinalScore = average(completedFinalScores);
+  const averageFinishingPosition = average(completedFinishingPositions);
+  const averageEvaluatedUtility = utilitySamples.reduce((total, value) => total + value, 0) / utilitySamples.length;
+  const observedWinRate = completedRollouts
+    ? (observedWins + observedDraws * 0.5) / completedRollouts
+    : null;
+  const candidateSelectionReason = protectedWin
+    ? 'immediate Plan Ahead winning line protected'
+    : [...choice.sources].sort().join(', ');
+  const diagnostics: StrategicMonteCarloDecisionDiagnostics = {
+    candidatesConsidered: evaluated.length,
+    rolloutsPerCandidate: config.rollouts,
+    completedRollouts,
+    truncatedRollouts,
+    observedWins,
+    observedLosses,
+    observedDraws,
+    observedWinRate,
+    averageScoreDifferential,
+    averageFinalScore,
+    averageFinishingPosition,
+    averageEvaluatedUtility,
+    selectedCandidateRank,
+    candidateSelectionReason,
+    candidateSources: selection.sourceCounts,
+    planAheadCommandMatched: choice.key === selection.planAheadCommandKey,
+  };
   return {
     command: choice.command,
-    rationale: `${choice.completedRollouts}/${config.rollouts} seeded ${config.rolloutPolicy} rollouts completed across ${candidates.length} tactically pruned candidates; win rate ${(choice.winRate * 100).toFixed(1)}%, average score differential ${choice.scoreDifferential.toFixed(2)}, final score ${choice.finalScore.toFixed(2)}, average finishing position ${choice.averageFinishingPosition.toFixed(2)}`,
+    rationale: `${completedRollouts} completed/${truncatedRollouts} truncated rollouts across ${evaluated.length} candidates; observed win rate ${observedWinRate === null ? 'not rated' : `${(observedWinRate * 100).toFixed(1)}%`}, average score differential ${averageScoreDifferential === null ? 'not rated' : averageScoreDifferential.toFixed(2)}, average evaluated utility ${averageEvaluatedUtility.toFixed(3)}, selected candidate ${selectedCandidateRank} (${candidateSelectionReason}); Plan Ahead ${diagnostics.planAheadCommandMatched ? 'agreed' : 'differed'}`,
+    strategicMonteCarloDiagnostics: diagnostics,
   };
 }
 
@@ -697,7 +1138,7 @@ export function chooseBotCommand(
 ): BotChoice {
   const offered = legalCommands(state);
   if (offered.length === 0) throw new Error(`No legal command is available in phase ${state.phase}.`);
-  const restore = forcedRestore(state, offered);
+  const restore = strategy === 'strategicMonteCarlo' ? null : forcedRestore(state, offered);
   if (restore) return restore;
   const commands = progressCandidates(state, offered);
 

@@ -19,6 +19,7 @@ import {
   type HistoryCommand,
   type LogEntry,
   type PlayerSeat,
+  isStrategicMonteCarloDecisionDiagnostics,
 } from '../engine';
 import { clone } from '../engine/clone';
 import { chooseBotCommand } from '../ai/bots';
@@ -123,6 +124,9 @@ export function stepBot(session: GameSession): GameSession {
     strategy: seat.strategy,
     rationale: choice.rationale,
     command: choice.command,
+    ...(choice.strategicMonteCarloDiagnostics
+      ? { strategicMonteCarloDiagnostics: choice.strategicMonteCarloDiagnostics }
+      : {}),
   };
   const state = applyEngineBotDecision(session.state, decision).state;
   const commands = [...session.commands.slice(0, session.cursor), clone(decision)];
@@ -235,7 +239,10 @@ function isHistoryCommand(value: unknown): value is HistoryCommand {
   return (
     BOT_STRATEGIES.includes(value.strategy as BotStrategy) &&
     typeof value.rationale === 'string' &&
-    isCommand(value.command)
+    isCommand(value.command) &&
+    (value.strategicMonteCarloDiagnostics === undefined ||
+      (value.strategy === 'strategicMonteCarlo' &&
+        isStrategicMonteCarloDecisionDiagnostics(value.strategicMonteCarloDiagnostics)))
   );
 }
 

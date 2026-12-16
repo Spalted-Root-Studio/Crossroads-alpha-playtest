@@ -29,6 +29,7 @@ import {
   type GameReportStatus,
   type CharacterImpactSubscores,
   type EliminationMatrixReport,
+  type StrategicMonteCarloReportDiagnostics,
   type ImpactSubscore,
   type ImpactSubscoreData,
   type ScoringImpactHeuristic,
@@ -128,6 +129,7 @@ export interface SimulationSummary {
   unfinishedGames: number;
   endReasonCounts: Record<GameReportEndReason, number>;
   gameActionCounts: GameActionCountSummary;
+  strategicMonteCarlo: StrategicMonteCarloReportDiagnostics;
   contestants: ContestantSummary[];
   characterTypes: CharacterTypeSummary[];
   eliminationMatrix: EliminationMatrixReport;
@@ -147,7 +149,7 @@ export interface GameActionCountSummary {
 
 export interface SimulationBatchReport {
   format: 'crossroads-offline-simulation';
-  schemaVersion: 4;
+  schemaVersion: 5;
   engineVersion: string;
   rulebookCommit: string;
   playtestRuleset: typeof PLAYTEST_RULESET;
@@ -309,6 +311,9 @@ function runGame(
       strategy: seat.strategy,
       rationale: choice.rationale,
       command: choice.command,
+      ...(choice.strategicMonteCarloDiagnostics
+        ? { strategicMonteCarloDiagnostics: choice.strategicMonteCarloDiagnostics }
+        : {}),
     });
     state = result.state;
     commandCount++;
@@ -355,6 +360,74 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
     shortRests: actionCountSummary('shortRests'),
     normalMovesForfeited: actionCountSummary('normalMovesForfeited'),
     dashesTaken: actionCountSummary('dashesTaken'),
+  };
+  const monteCarloReports = games.map(({ strategicMonteCarlo }) => strategicMonteCarlo);
+  const monteCarloSum = (select: (report: StrategicMonteCarloReportDiagnostics) => number) =>
+    monteCarloReports.reduce((total, report) => total + select(report), 0);
+  const monteCarloAverage = (
+    select: (report: StrategicMonteCarloReportDiagnostics) => number | null,
+    weight: (report: StrategicMonteCarloReportDiagnostics) => number,
+  ): number | null => {
+    let total = 0;
+    let samples = 0;
+    for (const report of monteCarloReports) {
+      const value = select(report);
+      const count = weight(report);
+      if (value === null || count === 0) continue;
+      total += value * count;
+      samples += count;
+    }
+    return samples === 0 ? null : total / samples;
+  };
+  const rankCounts = new Map<number, number>();
+  for (const report of monteCarloReports) {
+    for (const { value, count } of report.selectedCandidateRanks) {
+      rankCounts.set(value, (rankCounts.get(value) ?? 0) + count);
+    }
+  }
+  const completedRollouts = monteCarloSum(({ completedRollouts: count }) => count);
+  const truncatedRollouts = monteCarloSum(({ truncatedRollouts: count }) => count);
+  const completedWins = monteCarloSum(({ completedWins: count }) => count);
+  const completedLosses = monteCarloSum(({ completedLosses: count }) => count);
+  const completedDraws = monteCarloSum(({ completedDraws: count }) => count);
+  const observedRollouts = completedWins + completedLosses + completedDraws;
+  const strategicMonteCarlo: StrategicMonteCarloReportDiagnostics = {
+    decisions: monteCarloSum(({ decisions }) => decisions),
+    candidatesConsidered: monteCarloSum(({ candidatesConsidered }) => candidatesConsidered),
+    completedRollouts,
+    truncatedRollouts,
+    completedWins,
+    completedLosses,
+    completedDraws,
+    observedWinRate: observedRollouts === 0 ? null : (completedWins + completedDraws * 0.5) / observedRollouts,
+    averageScoreDifferential: monteCarloAverage(
+      ({ averageScoreDifferential }) => averageScoreDifferential,
+      ({ completedRollouts: count }) => count,
+    ),
+    averageFinalScore: monteCarloAverage(
+      ({ averageFinalScore }) => averageFinalScore,
+      ({ completedRollouts: count }) => count,
+    ),
+    averageFinishingPosition: monteCarloAverage(
+      ({ averageFinishingPosition }) => averageFinishingPosition,
+      ({ completedRollouts: count }) => count,
+    ),
+    averageEvaluatedUtility: monteCarloAverage(
+      ({ averageEvaluatedUtility }) => averageEvaluatedUtility,
+      ({ completedRollouts: complete, truncatedRollouts: truncated }) => complete + truncated,
+    ),
+    selectedCandidateRanks: [...rankCounts.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([value, count]) => ({ value, count })),
+    planAheadAgreements: monteCarloSum(({ planAheadAgreements }) => planAheadAgreements),
+    planAheadDisagreements: monteCarloSum(({ planAheadDisagreements }) => planAheadDisagreements),
+    candidateSources: {
+      tactical: monteCarloSum(({ candidateSources }) => candidateSources.tactical),
+      immediateScore: monteCarloSum(({ candidateSources }) => candidateSources.immediateScore),
+      defensive: monteCarloSum(({ candidateSources }) => candidateSources.defensive),
+      positional: monteCarloSum(({ candidateSources }) => candidateSources.positional),
+      strategicallyDistinct: monteCarloSum(({ candidateSources }) => candidateSources.strategicallyDistinct),
+    },
   };
 
   const contestants = options.strategies.map((strategy, playerIndex): ContestantSummary => {
@@ -576,6 +649,7 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
     unfinishedGames: games.filter((game) => !game.ending.completed).length,
     endReasonCounts,
     gameActionCounts,
+    strategicMonteCarlo,
     contestants,
     characterTypes,
     eliminationMatrix,
@@ -590,7 +664,7 @@ function buildBatchReport(options: SimulationOptions, games: GameReport[]): Simu
   };
   return {
     format: 'crossroads-offline-simulation',
-    schemaVersion: 4,
+    schemaVersion: 5,
     engineVersion: ENGINE_VERSION,
     rulebookCommit: RULEBOOK.commit,
     playtestRuleset: PLAYTEST_RULESET,
@@ -798,6 +872,18 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
     lines.push(`    ${impactSubscoresLabel(character.impactSubscores)}`);
   }
   lines.push(...eliminationMatrixLines(summary.eliminationMatrix, '  '));
+  if (summary.strategicMonteCarlo.decisions > 0) {
+    const diagnostics = summary.strategicMonteCarlo;
+    lines.push(
+      `Strategic Monte Carlo diagnostics: ${diagnostics.decisions} decisions; candidates considered ${diagnostics.candidatesConsidered}; rollouts completed/truncated ${diagnostics.completedRollouts}/${diagnostics.truncatedRollouts}; observed wins/losses/draws ${diagnostics.completedWins}/${diagnostics.completedLosses}/${diagnostics.completedDraws}; observed win rate ${diagnostics.observedWinRate === null ? 'not rated' : `${(diagnostics.observedWinRate * 100).toFixed(1)}%`}; Plan Ahead agreed/differed ${diagnostics.planAheadAgreements}/${diagnostics.planAheadDisagreements}`,
+    );
+    lines.push(
+      `  Average completed score differential ${diagnostics.averageScoreDifferential === null ? 'not rated' : diagnostics.averageScoreDifferential.toFixed(2)}; average evaluated utility ${diagnostics.averageEvaluatedUtility === null ? 'not rated' : diagnostics.averageEvaluatedUtility.toFixed(3)}; selected candidate ranks ${histogramLabel({ sampleCount: diagnostics.selectedCandidateRanks.reduce((sum, item) => sum + item.count, 0), bins: diagnostics.selectedCandidateRanks })}`,
+    );
+    lines.push(
+      `  Candidate source selections: tactical ${diagnostics.candidateSources.tactical}, immediate score ${diagnostics.candidateSources.immediateScore}, defensive ${diagnostics.candidateSources.defensive}, positional ${diagnostics.candidateSources.positional}, strategically distinct ${diagnostics.candidateSources.strategicallyDistinct}`,
+    );
+  }
   lines.push('Game action counts (total; per-game histograms):');
   for (const [label, counts] of [
     ['Skipped Actions', summary.gameActionCounts.skippedActions],

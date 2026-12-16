@@ -2,6 +2,7 @@ export * from './actions';
 export * from './board';
 export * from './cards';
 export * from './characters';
+export * from './diagnostics';
 export * from './engine';
 export * from './players';
 export * from './rng';

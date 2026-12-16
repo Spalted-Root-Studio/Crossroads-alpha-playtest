@@ -620,7 +620,14 @@ function applyCommandInternal(state: GameState, cmd: Command, decision?: BotDeci
       player,
       type: 'botDecision',
       text: `${state.players[player]!.name} (${strategy} bot) chooses ${decision.command.type}: ${decision.rationale}`,
-      data: { strategy: decision.strategy, command: decision.command, rationale: decision.rationale },
+      data: {
+        strategy: decision.strategy,
+        command: decision.command,
+        rationale: decision.rationale,
+        ...(decision.strategicMonteCarloDiagnostics
+          ? { strategicMonteCarloDiagnostics: decision.strategicMonteCarloDiagnostics }
+          : {}),
+      },
     });
   }
   execute(draft, cmd);

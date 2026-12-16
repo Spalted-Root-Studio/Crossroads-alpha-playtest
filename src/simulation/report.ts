@@ -1,11 +1,13 @@
 import {
   cardPoints,
+  isStrategicMonteCarloDecisionDiagnostics,
   PLAYTEST_RULESET,
   seatForPlayer,
   type BotStrategy,
   type Card,
   type EndReason,
   type GameState,
+  type StrategicMonteCarloDecisionDiagnostics,
 } from '../engine';
 
 export const ESTIMATED_SECONDS_PER_TURN = 30;
@@ -122,6 +124,25 @@ export interface GameActionCounts {
   dashesTaken: number;
 }
 
+export interface StrategicMonteCarloReportDiagnostics {
+  decisions: number;
+  candidatesConsidered: number;
+  completedRollouts: number;
+  truncatedRollouts: number;
+  completedWins: number;
+  completedLosses: number;
+  completedDraws: number;
+  observedWinRate: number | null;
+  averageScoreDifferential: number | null;
+  averageFinalScore: number | null;
+  averageFinishingPosition: number | null;
+  averageEvaluatedUtility: number | null;
+  selectedCandidateRanks: Array<{ value: number; count: number }>;
+  planAheadAgreements: number;
+  planAheadDisagreements: number;
+  candidateSources: StrategicMonteCarloDecisionDiagnostics['candidateSources'];
+}
+
 export interface GameReport {
   gameNumber: number;
   seed: number;
@@ -131,6 +152,7 @@ export interface GameReport {
   commandCount: number;
   ending: GameEndingReport;
   actionCounts: GameActionCounts;
+  strategicMonteCarlo: StrategicMonteCarloReportDiagnostics;
   contestants: ContestantGameReport[];
   characters: CharacterGameReport[];
   eliminationMatrix: EliminationMatrixReport;
@@ -605,6 +627,86 @@ function buildEnding(state: GameState, options: GameReportOptions): GameEndingRe
   };
 }
 
+function strategicMonteCarloDiagnostics(state: GameState): StrategicMonteCarloReportDiagnostics {
+  const decisions: StrategicMonteCarloDecisionDiagnostics[] = [];
+  for (const entry of state.log) {
+    if (entry.type !== 'botDecision' || entry.data?.strategy !== 'strategicMonteCarlo') continue;
+    const raw = entry.data.strategicMonteCarloDiagnostics;
+    if (raw === undefined) continue;
+    if (!isStrategicMonteCarloDecisionDiagnostics(raw)) {
+      throw new Error('Cannot build game report: a Strategic Monte Carlo decision has invalid diagnostics.');
+    }
+    decisions.push(raw);
+  }
+
+  const sum = (select: (decision: StrategicMonteCarloDecisionDiagnostics) => number) =>
+    decisions.reduce((total, decision) => total + select(decision), 0);
+  const average = (
+    select: (decision: StrategicMonteCarloDecisionDiagnostics) => number | null,
+    weight: (decision: StrategicMonteCarloDecisionDiagnostics) => number,
+  ): number | null => {
+    let total = 0;
+    let sampleCount = 0;
+    for (const decision of decisions) {
+      const value = select(decision);
+      const weightValue = weight(decision);
+      if (value === null || weightValue === 0) continue;
+      total += value * weightValue;
+      sampleCount += weightValue;
+    }
+    return sampleCount === 0 ? null : total / sampleCount;
+  };
+  const rankCounts = new Map<number, number>();
+  for (const decision of decisions) {
+    rankCounts.set(
+      decision.selectedCandidateRank,
+      (rankCounts.get(decision.selectedCandidateRank) ?? 0) + 1,
+    );
+  }
+  const observedWins = sum(({ observedWins: count }) => count);
+  const observedLosses = sum(({ observedLosses: count }) => count);
+  const observedDraws = sum(({ observedDraws: count }) => count);
+  const observedCount = observedWins + observedLosses + observedDraws;
+  return {
+    decisions: decisions.length,
+    candidatesConsidered: sum(({ candidatesConsidered }) => candidatesConsidered),
+    completedRollouts: sum(({ completedRollouts }) => completedRollouts),
+    truncatedRollouts: sum(({ truncatedRollouts }) => truncatedRollouts),
+    completedWins: observedWins,
+    completedLosses: observedLosses,
+    completedDraws: observedDraws,
+    observedWinRate: observedCount === 0 ? null : (observedWins + observedDraws * 0.5) / observedCount,
+    averageScoreDifferential: average(
+      ({ averageScoreDifferential }) => averageScoreDifferential,
+      ({ completedRollouts }) => completedRollouts,
+    ),
+    averageFinalScore: average(
+      ({ averageFinalScore }) => averageFinalScore,
+      ({ completedRollouts }) => completedRollouts,
+    ),
+    averageFinishingPosition: average(
+      ({ averageFinishingPosition }) => averageFinishingPosition,
+      ({ completedRollouts }) => completedRollouts,
+    ),
+    averageEvaluatedUtility: average(
+      ({ averageEvaluatedUtility }) => averageEvaluatedUtility,
+      ({ completedRollouts, truncatedRollouts }) => completedRollouts + truncatedRollouts,
+    ),
+    selectedCandidateRanks: [...rankCounts.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([value, count]) => ({ value, count })),
+    planAheadAgreements: decisions.filter(({ planAheadCommandMatched }) => planAheadCommandMatched).length,
+    planAheadDisagreements: decisions.filter(({ planAheadCommandMatched }) => !planAheadCommandMatched).length,
+    candidateSources: {
+      tactical: sum(({ candidateSources }) => candidateSources.tactical),
+      immediateScore: sum(({ candidateSources }) => candidateSources.immediateScore),
+      defensive: sum(({ candidateSources }) => candidateSources.defensive),
+      positional: sum(({ candidateSources }) => candidateSources.positional),
+      strategicallyDistinct: sum(({ candidateSources }) => candidateSources.strategicallyDistinct),
+    },
+  };
+}
+
 export function buildGameReport(state: GameState, options: GameReportOptions): GameReport {
   if (
     !Number.isInteger(options.gameNumber) ||
@@ -693,6 +795,7 @@ export function buildGameReport(state: GameState, options: GameReportOptions): G
     commandCount: options.commandCount,
     ending,
     actionCounts: activity.actionCounts,
+    strategicMonteCarlo: strategicMonteCarloDiagnostics(state),
     contestants,
     characters,
     eliminationMatrix: activity.eliminationMatrix,

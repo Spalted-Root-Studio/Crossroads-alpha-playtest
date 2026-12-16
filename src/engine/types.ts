@@ -230,11 +230,37 @@ export type Command =
   | { type: 'skipRestore' };
 
 /** Reproducible bot provenance stored beside the legal engine command it selected. */
+export interface StrategicMonteCarloDecisionDiagnostics {
+  candidatesConsidered: number;
+  rolloutsPerCandidate: number;
+  completedRollouts: number;
+  truncatedRollouts: number;
+  observedWins: number;
+  observedLosses: number;
+  observedDraws: number;
+  observedWinRate: number | null;
+  averageScoreDifferential: number | null;
+  averageFinalScore: number | null;
+  averageFinishingPosition: number | null;
+  averageEvaluatedUtility: number;
+  selectedCandidateRank: number;
+  candidateSelectionReason: string;
+  candidateSources: {
+    tactical: number;
+    immediateScore: number;
+    defensive: number;
+    positional: number;
+    strategicallyDistinct: number;
+  };
+  planAheadCommandMatched: boolean;
+}
+
 export interface BotDecisionRecord {
   type: 'botDecision';
   strategy: BotStrategy;
   rationale: string;
   command: Command;
+  strategicMonteCarloDiagnostics?: StrategicMonteCarloDecisionDiagnostics;
 }
 
 export type HistoryCommand = Command | BotDecisionRecord;
