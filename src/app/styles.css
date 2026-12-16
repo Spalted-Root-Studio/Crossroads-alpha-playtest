@@ -6,7 +6,7 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --ink: #23332d;
-  --muted: #62706a;
+  --muted: #5b6861;
   --parchment: #f0eee7;
   --paper: #fffefa;
   --paper-edge: #d7d2c4;
@@ -26,7 +26,7 @@
 }
 
 html[data-text-size='large'] {
-  font-size: 112.5%;
+  font-size: 125%;
 }
 
 html[data-reduced-motion='true'] *,
@@ -154,7 +154,7 @@ select:focus-visible,
   align-items: center;
   justify-content: center;
   padding: 0.48rem 0.75rem;
-  border: 1px solid rgb(255 255 255 / 38%);
+  border: 1px solid rgb(255 255 255 / 50%);
   border-radius: 0.55rem;
   color: #fffefa;
   background: rgb(255 255 255 / 7%);
@@ -220,7 +220,7 @@ select:focus-visible,
 }
 
 .bot-playback-controls .toolbar-button {
-  border-color: #8c9f91;
+  border-color: #77877b;
   color: #294d3a;
   background: #f7faf6;
 }
@@ -242,7 +242,7 @@ select:focus-visible,
 .bot-speed-field select {
   min-height: var(--minimum-target-size);
   padding: 0.35rem 0.5rem;
-  border: 1px solid #aeb8af;
+  border: 1px solid #77877b;
   border-radius: 0.5rem;
   color: var(--ink);
   background: #fff;
@@ -357,7 +357,7 @@ select:focus-visible,
   width: 100%;
   min-height: var(--minimum-target-size);
   padding: 0.5rem 0.65rem;
-  border: 1px solid #aeb8af;
+  border: 1px solid #77877b;
   border-radius: 0.5rem;
   color: var(--ink);
   background: #fff;
@@ -400,7 +400,7 @@ select:focus-visible,
   width: 100%;
   min-height: 2.25rem;
   padding: 0.4rem 0.5rem;
-  border: 1px solid #aeb8af;
+  border: 1px solid #77877b;
   border-radius: 0.45rem;
   color: var(--ink);
   background: #fff;
@@ -413,7 +413,7 @@ select:focus-visible,
 .player-name-field input {
   min-width: 0;
   padding: 0.48rem 0.55rem;
-  border: 1px solid #aeb8af;
+  border: 1px solid #77877b;
   border-radius: 0.45rem;
   color: var(--ink);
   background: #fff;
@@ -541,7 +541,7 @@ select:focus-visible,
 }
 
 .setup-card .primary-button {
-  min-width: 15rem;
+  min-width: min(100%, 15rem);
 }
 
 .game-layout {
@@ -624,8 +624,17 @@ select:focus-visible,
   line-height: 1.45;
 }
 
+.turn-prompt .eyebrow,
+.turn-prompt h2,
+.turn-prompt p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .legal-count {
   display: inline-block;
+  min-width: 0;
+  max-width: 100%;
   margin-top: 0.3rem;
   padding: 0.22rem 0.5rem;
   border-radius: 99px;
@@ -633,6 +642,7 @@ select:focus-visible,
   background: #e8f1e8;
   font-size: 0.73rem;
   font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .provisional-warning {
@@ -701,7 +711,7 @@ select:focus-visible,
 }
 
 .coordinate-label {
-  fill: #68746d;
+  fill: var(--muted);
   font-family: inherit;
   font-size: 17px;
   font-weight: 700;
@@ -909,7 +919,7 @@ select:focus-visible,
 
 .token-warrior .character-disc { fill: #8b3e31; }
 .token-druid .character-disc { fill: #4b7b47; }
-.token-bard .character-disc { fill: #a56d29; }
+.token-bard .character-disc { fill: #9c6425; }
 .token-cleric .character-disc { fill: #4a6991; }
 .token-rogue .character-disc { fill: #755294; }
 .token-ranger .character-disc { fill: #36816f; }
@@ -925,7 +935,6 @@ select:focus-visible,
 
 .status-exhausted .character-disc {
   filter: grayscale(1);
-  opacity: 0.68;
 }
 
 .character-abbreviation {
@@ -966,7 +975,7 @@ select:focus-visible,
 .mode-button {
   min-height: var(--minimum-target-size);
   padding: 0.35rem 0.6rem;
-  border-color: #8c9f91;
+  border-color: #77877b;
   color: #294d3a;
   background: #f7faf6;
   font-size: 0.73rem;
@@ -1504,7 +1513,7 @@ select:focus-visible,
 .log-turn {
   display: block;
   margin-bottom: 0.12rem;
-  color: #718078;
+  color: var(--muted);
   font-size: 0.65rem;
   font-weight: 750;
 }
@@ -1533,7 +1542,7 @@ select:focus-visible,
 
 .app-footer {
   padding: 0.8rem 1rem 1.2rem;
-  color: #69766d;
+  color: var(--muted);
   font-size: 0.69rem;
   text-align: center;
 }
@@ -1696,4 +1705,46 @@ select:focus-visible,
 .elimination-matrix-table {
   min-width: 48rem;
   margin-top: 0.55rem;
+}
+
+@media (max-width: 480px) {
+  .app-header {
+    padding: 0.75rem;
+  }
+
+  .brand {
+    min-width: 0;
+    flex: 0 1 auto;
+    gap: 0.5rem;
+  }
+
+  .brand > div {
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 2rem;
+    height: 2rem;
+    flex: 0 0 2rem;
+    font-size: 1.1rem;
+  }
+
+  .brand h1 {
+    font-size: 1.05rem;
+    letter-spacing: 0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  .brand p {
+    overflow-wrap: anywhere;
+  }
+
+  .setup-card .primary-button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .character-choice-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -21,6 +21,7 @@
 .hero-roster-item {
   display: grid;
   gap: 0.2rem;
+  min-width: 0;
 }
 
 .hero-roster-select {
@@ -29,6 +30,7 @@
   align-items: center;
   gap: 0.65rem;
   width: 100%;
+  min-width: 0;
   padding: 0.55rem;
   border: 1px solid currentColor;
   border-radius: 0.6rem;
@@ -64,6 +66,11 @@
   display: grid;
   min-width: 0;
   gap: 0.12rem;
+}
+
+.hero-roster-copy > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .hero-roster-name {
@@ -103,7 +110,9 @@
 }
 
 .hero-roster-position {
+  min-width: 0;
   padding-left: 0.4rem;
+  overflow-wrap: anywhere;
   text-transform: capitalize;
 }
 
@@ -122,6 +131,17 @@
 .hero-portrait-frame {
   position: relative;
   width: min(100%, 12rem);
+}
+
+.hero-notebook-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hero-tier-label,
+.hero-role-label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .hero-portrait {
@@ -242,6 +262,17 @@
   margin-block: 0.15rem 0.65rem;
 }
 
+.learning-panel-heading > .toolbar-button {
+  border-color: #77877b;
+  color: #2c4035;
+  background: #edf1eb;
+}
+
+.learning-panel-heading > .toolbar-button:hover:not(:disabled) {
+  color: #fff;
+  background: var(--forest-light);
+}
+
 .settings-panel {
   display: grid;
   gap: 0.75rem;
@@ -281,7 +312,7 @@
 .setting-field select {
   min-height: var(--minimum-target-size);
   padding: 0.45rem 0.6rem;
-  border: 1px solid var(--paper-edge);
+  border: 1px solid #77877b;
   border-radius: 0.5rem;
   color: var(--ink);
   background: var(--paper);
@@ -411,7 +442,7 @@
 }
 
 .replay-step-controls .toolbar-button {
-  border-color: #8c9f91;
+  border-color: #77877b;
   color: #294d3a;
   background: #f7faf6;
 }
@@ -466,7 +497,7 @@
 
 @media (max-width: 480px) {
   .hero-notebook-heading {
-    grid-template-columns: minmax(5rem, 0.65fr) minmax(0, 1fr);
+    grid-template-columns: minmax(3.5rem, 0.45fr) minmax(0, 1fr);
     gap: 0.65rem;
   }
 

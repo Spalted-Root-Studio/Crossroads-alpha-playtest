@@ -1792,7 +1792,7 @@ function renderSettingsContent(): string {
         <span>Interface text size</span>
         <select id="settings-text-size">
           <option value="standard" ${displayPreferences.textSize === 'standard' ? 'selected' : ''}>Standard</option>
-          <option value="large" ${displayPreferences.textSize === 'large' ? 'selected' : ''}>Large</option>
+          <option value="large" ${displayPreferences.textSize === 'large' ? 'selected' : ''}>Large (125%)</option>
         </select>
       </label>
       <label class="setting-checkbox" for="settings-reduced-motion">
