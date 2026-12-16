@@ -25,6 +25,19 @@
   --shadow: 0 10px 24px rgb(34 49 42 / 7%);
 }
 
+html[data-text-size='large'] {
+  font-size: 112.5%;
+}
+
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
 * {
   box-sizing: border-box;
 }

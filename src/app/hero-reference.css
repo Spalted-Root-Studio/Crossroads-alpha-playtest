@@ -242,6 +242,72 @@
   margin-block: 0.15rem 0.65rem;
 }
 
+.settings-panel {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 52rem;
+}
+
+.settings-panel > p,
+.settings-group > p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.settings-group {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 0.65rem;
+}
+
+.settings-group legend,
+.settings-group h3 {
+  margin: 0;
+  padding: 0 0.25rem;
+  font-size: 0.95rem;
+  font-weight: 750;
+}
+
+.setting-field {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 24rem;
+  font-weight: 650;
+}
+
+.setting-field select {
+  min-height: var(--minimum-target-size);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.setting-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: var(--minimum-target-size);
+  font-weight: 650;
+}
+
+.setting-checkbox input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--forest-light);
+}
+
+.settings-setup-button {
+  justify-self: start;
+  border-color: #77877b;
+  color: #2c4035;
+  background: #edf1eb;
+}
+
 .learning-steps {
   display: grid;
   gap: 0.55rem;

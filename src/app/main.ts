@@ -55,8 +55,12 @@ import './hero-reference.css';
 type BoardCommandType = 'move' | 'dash' | 'bonusMove';
 type BoardMode = BoardCommandType | 'action';
 type ActionCommand = Extract<Command, { type: 'action' }>;
-type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history' | 'balance';
+type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history' | 'balance' | 'settings';
 type CharacterDefinition = GameConfig['characters'][number];
+interface DisplayPreferences {
+  textSize: 'standard' | 'large';
+  reducedMotion: boolean;
+}
 type BalanceProfileRunPhase = 'idle' | 'running' | 'cancelling' | 'cancelled' | 'complete' | 'error';
 interface CompletedBalanceProfile {
   profile: BalanceValidationProfile;
@@ -79,7 +83,9 @@ type BoardSelection =
   | { kind: 'copy-character'; characterId: string; label: string; style: 'target' };
 
 const STORAGE_KEY = 'crossroads.hot-seat.replay.v1';
+const DISPLAY_PREFERENCES_KEY = 'crossroads.display-preferences.v1';
 const BOARD_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"], #board-instruction';
+const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = { textSize: 'standard', reducedMotion: false };
 const STACK_NAMES = ['Crown', 'Dragon', 'Tree'];
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
   warrior: 'Wr',
@@ -119,6 +125,7 @@ let autoplayBots = false;
 let botSpeedMs = 400;
 let botTimer: number | null = null;
 let activeLearningPanel: LearningPanelName | null = null;
+let displayPreferences: DisplayPreferences = { ...DEFAULT_DISPLAY_PREFERENCES };
 let profileWorker: Worker | null = null;
 let balanceProfileRun: BalanceProfileRunState = {
   phase: 'idle',
@@ -139,6 +146,49 @@ function escapeHtml(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function loadDisplayPreferences(): DisplayPreferences {
+  const saved = window.localStorage.getItem(DISPLAY_PREFERENCES_KEY);
+  if (saved === null) return { ...DEFAULT_DISPLAY_PREFERENCES };
+  let value: unknown;
+  try {
+    value = JSON.parse(saved);
+  } catch {
+    throw new Error('Saved display preferences are not valid JSON.');
+  }
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value) ||
+    !('textSize' in value) ||
+    (value.textSize !== 'standard' && value.textSize !== 'large') ||
+    !('reducedMotion' in value) ||
+    typeof value.reducedMotion !== 'boolean'
+  ) {
+    throw new Error('Saved display preferences have an unsupported format.');
+  }
+  return { textSize: value.textSize, reducedMotion: value.reducedMotion };
+}
+
+function applyDisplayPreferences(): void {
+  document.documentElement.dataset.textSize = displayPreferences.textSize;
+  document.documentElement.dataset.reducedMotion = String(displayPreferences.reducedMotion);
+}
+
+function updateDisplayPreferences(next: DisplayPreferences, focus: string): void {
+  try {
+    window.localStorage.setItem(DISPLAY_PREFERENCES_KEY, JSON.stringify(next));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Browser storage is unavailable.';
+    setFeedback('error', `Display preferences could not be saved locally: ${message}`);
+    render({ focus: '#feedback' });
+    return;
+  }
+  displayPreferences = next;
+  feedback = null;
+  applyDisplayPreferences();
+  render({ focus });
 }
 
 function coordinateLabel(position: Pos): string {
@@ -784,7 +834,7 @@ function renderSetup(): string {
   return `<main class="setup-page">
     <section class="setup-card" aria-labelledby="setup-title">
       <div class="eyebrow">Local hot-seat playtest</div>
-      <h2 id="setup-title">Set up a Crossroads game</h2>
+      <h2 id="setup-title" tabindex="-1">Set up a Crossroads game</h2>
       <p class="setup-intro">Assign each seat as human or bot, and choose a strategy independently for every bot. Bots use only engine-approved commands and deterministic seeded choices. Strategic Monte Carlo uses configurable tactical pruning and seeded rollout budgets.</p>
       <form id="setup-form">
         <div class="setup-grid">
@@ -1695,6 +1745,35 @@ function exportBalanceProfileResults(): void {
   updateBalanceProfilePanel();
 }
 
+function renderSettingsContent(): string {
+  return `<div class="settings-panel">
+    <p>These preferences change only how this app is displayed in this browser. They are stored locally and are not included in game saves, replay exports, or simulation reports.</p>
+    <fieldset class="settings-group">
+      <legend>Display</legend>
+      <label class="setting-field" for="settings-text-size">
+        <span>Interface text size</span>
+        <select id="settings-text-size">
+          <option value="standard" ${displayPreferences.textSize === 'standard' ? 'selected' : ''}>Standard</option>
+          <option value="large" ${displayPreferences.textSize === 'large' ? 'selected' : ''}>Large</option>
+        </select>
+      </label>
+      <label class="setting-checkbox" for="settings-reduced-motion">
+        <input id="settings-reduced-motion" type="checkbox" ${displayPreferences.reducedMotion ? 'checked' : ''} />
+        <span>Reduce interface motion</span>
+      </label>
+    </fieldset>
+    <section class="settings-group" aria-labelledby="setup-preferences-title">
+      <h3 id="setup-preferences-title">Game setup</h3>
+      <p>Seat controllers, bot strategies, character selection, and manual or seeded dice are set in the existing game setup form.</p>
+      <button type="button" class="toolbar-button settings-setup-button" data-ui-action="new">Open game setup</button>
+    </section>
+    <section class="settings-group" aria-labelledby="local-data-title">
+      <h3 id="local-data-title">Local game data</h3>
+      <p><strong>Save in browser</strong> and <strong>Load browser save</strong> use this browser's local storage. <strong>Export replay</strong> downloads a file only when you choose it; imported replays are read locally. Nothing is uploaded.</p>
+    </section>
+  </div>`;
+}
+
 function renderLearningPanel(): string {
   if (!activeLearningPanel) return '';
 
@@ -1705,10 +1784,13 @@ function renderLearningPanel(): string {
     replay: { title: 'Replay', eyebrow: 'Browse deterministic command history' },
     history: { title: 'History', eyebrow: 'Events and command cursor' },
     balance: { title: 'Balance profiles', eyebrow: 'Local M11 screening runs' },
+    settings: { title: 'Settings', eyebrow: 'Local display preferences and game setup' },
   };
   const { title, eyebrow } = details[activeLearningPanel];
   const content = activeLearningPanel === 'balance'
     ? renderBalanceProfileContent()
+    : activeLearningPanel === 'settings'
+      ? renderSettingsContent()
     : activeLearningPanel === 'tutorial'
       ? `<ol class="learning-steps">
         <li><h3>Set up</h3><p>Choose the seats, character-selection method, and Core-only or Mixed pool in setup, then start the game. This guide and the Rules reference are available before play.</p></li>
@@ -1886,6 +1968,7 @@ function render(options: { focus?: string } = {}): void {
     <button id="toolbar-stats" type="button" class="toolbar-button" data-learning-action="stats" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'stats'}">Stats</button>
     <button id="toolbar-replay" type="button" class="toolbar-button" data-learning-action="replay" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'replay'}">Replay</button>
     <button id="toolbar-history" type="button" class="toolbar-button" data-learning-action="history" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'history'}">History</button>
+    <button id="toolbar-settings" type="button" class="toolbar-button" data-learning-action="settings" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'settings'}">Settings</button>
     <button id="toolbar-balance" type="button" class="toolbar-button" data-learning-action="balance" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'balance'}">Balance profiles</button>
     <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
     <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
@@ -2144,6 +2227,7 @@ function executeUiAction(action: string): void {
         clearBotTimer();
         autoplayBots = false;
         session = null;
+        activeLearningPanel = null;
         selectedPlacementCharacterId = '';
         inspectedCharacterId = null;
         resetBoardSelection();
@@ -2220,6 +2304,26 @@ app.addEventListener('submit', (event) => {
 app.addEventListener('change', (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
+  if (target.id === 'settings-text-size') {
+    const textSize = (target as HTMLSelectElement).value;
+    if (textSize !== 'standard' && textSize !== 'large') {
+      setFeedback('error', 'Choose Standard or Large interface text.');
+      render({ focus: '#feedback' });
+      return;
+    }
+    updateDisplayPreferences(
+      { ...displayPreferences, textSize },
+      '#settings-text-size',
+    );
+    return;
+  }
+  if (target.id === 'settings-reduced-motion') {
+    updateDisplayPreferences(
+      { ...displayPreferences, reducedMotion: (target as HTMLInputElement).checked },
+      '#settings-reduced-motion',
+    );
+    return;
+  }
   if (target.id === 'player-count') {
     const activeCount = Number((target as HTMLSelectElement).value);
     syncPlayerSeatFields(activeCount);
@@ -2373,7 +2477,7 @@ app.addEventListener('click', (event) => {
     }
     return;
   }
-  if (!['tutorial', 'rules', 'stats', 'replay', 'history'].includes(action)) return;
+  if (!['tutorial', 'rules', 'stats', 'replay', 'history', 'settings'].includes(action)) return;
 
   const panel = action as LearningPanelName;
   if (panel === 'replay' || panel === 'history') {
@@ -2419,4 +2523,11 @@ app.addEventListener('keydown', (event) => {
   next.focus();
 });
 
+try {
+  displayPreferences = loadDisplayPreferences();
+} catch (error) {
+  const message = error instanceof Error ? error.message : 'Saved display preferences could not be read.';
+  setFeedback('error', `Local display preferences could not be loaded: ${message}`);
+}
+applyDisplayPreferences();
 render();
