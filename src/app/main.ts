@@ -31,7 +31,8 @@ import { heroReferenceForId, type HeroArchetype, type HeroReference } from './he
 import { characterTokenArt } from './token-art';
 import { buildGameReport } from '../simulation/report';
 import {
-  BALANCE_VALIDATION_PROFILES,
+  profilesForSuite,
+  type BalanceProfileSuite,
   type BalanceProfileWorkerRequest,
   type BalanceProfileWorkerResponse,
   type BalanceValidationProfile,
@@ -55,7 +56,7 @@ import './hero-reference.css';
 type BoardCommandType = 'move' | 'dash' | 'bonusMove';
 type BoardMode = BoardCommandType | 'action';
 type ActionCommand = Extract<Command, { type: 'action' }>;
-type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history' | 'balance' | 'settings';
+type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history' | 'balance' | 'baseline-regression' | 'settings';
 type CharacterDefinition = GameConfig['characters'][number];
 interface DisplayPreferences {
   textSize: 'standard' | 'large';
@@ -67,6 +68,7 @@ interface CompletedBalanceProfile {
   report: SimulationBatchReport;
 }
 interface BalanceProfileRunState {
+  suite: BalanceProfileSuite;
   phase: BalanceProfileRunPhase;
   completed: CompletedBalanceProfile[];
   activeProfileId: string | null;
@@ -128,6 +130,7 @@ let activeLearningPanel: LearningPanelName | null = null;
 let displayPreferences: DisplayPreferences = { ...DEFAULT_DISPLAY_PREFERENCES };
 let profileWorker: Worker | null = null;
 let balanceProfileRun: BalanceProfileRunState = {
+  suite: 'balance',
   phase: 'idle',
   completed: [],
   activeProfileId: null,
@@ -1533,23 +1536,25 @@ function announceSelectedHero(state: GameState, id: string): void {
 }
 
 function balanceProgressText(): string {
+  const profiles = profilesForSuite(balanceProfileRun.suite);
+  const suiteName = balanceProfileRun.suite === 'baseline-regression' ? 'baseline regression' : 'balance profiles';
   switch (balanceProfileRun.phase) {
     case 'idle':
-      return 'Run the reproducible balance profiles. Completed reports stay in memory until you export them or reload the page.';
+      return `Run the reproducible ${suiteName}. Completed reports stay in memory until you export them or reload the page.`;
     case 'running': {
-      const profile = BALANCE_VALIDATION_PROFILES.find(({ id }) => id === balanceProfileRun.activeProfileId);
+      const profile = profiles.find(({ id }) => id === balanceProfileRun.activeProfileId);
       return profile
-        ? `Profile ${balanceProfileRun.profileIndex} of ${BALANCE_VALIDATION_PROFILES.length}: ${profile.label}, game ${balanceProfileRun.gamesCompleted} of ${balanceProfileRun.gamesTotal}.`
+        ? `Profile ${balanceProfileRun.profileIndex} of ${profiles.length}: ${profile.label}, game ${balanceProfileRun.gamesCompleted} of ${balanceProfileRun.gamesTotal}.`
         : balanceProfileRun.completed.length
-          ? `${balanceProfileRun.completed.length} of ${BALANCE_VALIDATION_PROFILES.length} profiles complete. Starting the next profile.`
-          : 'Starting the balance profile run.';
+          ? `${balanceProfileRun.completed.length} of ${profiles.length} profiles complete. Starting the next profile.`
+          : `Starting the ${suiteName} run.`;
     }
     case 'cancelling':
       return `Cancelling after the current game. ${balanceProfileRun.completed.length} complete ${balanceProfileRun.completed.length === 1 ? 'profile is' : 'profiles are'} retained.`;
     case 'cancelled':
       return `Run cancelled during profile ${balanceProfileRun.profileIndex} after ${balanceProfileRun.gamesCompleted} games in it. ${balanceProfileRun.completed.length} complete ${balanceProfileRun.completed.length === 1 ? 'profile is' : 'profiles are'} retained for export.`;
     case 'complete':
-      return `All ${balanceProfileRun.completed.length} balance profiles are complete and ready to export.`;
+      return `All ${balanceProfileRun.completed.length} ${suiteName} profiles are complete and ready to export.`;
     case 'error':
       return `Profile run stopped with an error. ${balanceProfileRun.completed.length} complete ${balanceProfileRun.completed.length === 1 ? 'profile is' : 'profiles are'} retained for export. ${balanceProfileRun.error ?? ''}`;
   }
@@ -1564,14 +1569,19 @@ function balanceGamesCompleted(): number {
 }
 
 function renderBalanceProfileContent(): string {
-  const totalGames = BALANCE_VALIDATION_PROFILES.reduce((total, profile) => total + profile.options.games, 0);
+  const suite = balanceProfileRun.suite;
+  const profiles = profilesForSuite(suite);
+  const isBaselineRegression = suite === 'baseline-regression';
+  const totalGames = profiles.reduce((total, profile) => total + profile.options.games, 0);
   const isRunning = balanceProfileRun.phase === 'running' || balanceProfileRun.phase === 'cancelling';
   return `<div class="balance-profile-panel" id="balance-profile-content">
-    <p>Run the named M11 screening profiles locally. They are bot-only probes, not balance recommendations. The ${totalGames} scheduled games may take a long time, especially with Plan ahead; keep this page open.</p>
+    <p>${isBaselineRegression
+      ? 'Run 500 games for each page-8 format: Fast Game (2 players, 6 Heroes, 5 cards per stack), Standard Game (4 players, 9 Heroes, 10 cards per stack), and Epic Game (6 players, 12 Heroes, 15 cards per stack). All three use the Mixed Hero pool and seeded setup. Plan ahead bots, standard report pipeline, and local-only handling match the balance runner.'
+      : 'Run the named M11 screening profiles locally. They are bot-only probes, not balance recommendations.'} The ${totalGames} scheduled games may take a long time; keep this page open.</p>
     <p id="balance-run-status" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(balanceProgressText())}</p>
     <label class="balance-progress-label" for="balance-progress">Games processed</label>
     <progress id="balance-progress" max="${totalGames}" value="${balanceGamesCompleted()}"></progress>
-    <p class="balance-progress-count">${balanceGamesCompleted()} of ${totalGames} scheduled games · ${balanceProfileRun.completed.length} of ${BALANCE_VALIDATION_PROFILES.length} profiles complete</p>
+    <p class="balance-progress-count">${balanceGamesCompleted()} of ${totalGames} scheduled games · ${balanceProfileRun.completed.length} of ${profiles.length} profiles complete</p>
     ${balanceProfileRun.completed.length
       ? `<h3>Completed profile reports</h3><ol class="balance-profile-results">${balanceProfileRun.completed
           .map(({ profile, report }) => `<li><strong>${escapeHtml(profile.label)}</strong> · ${escapeHtml(profile.id)} · ${report.summary.completedGames} completed, ${report.summary.unfinishedGames} unfinished of ${report.summary.gameSamples}; engine ${escapeHtml(report.engineVersion)}, ruleset ${escapeHtml(report.playtestRuleset.version)}, rulebook ${escapeHtml(report.rulebookCommit)}</li>`)
@@ -1581,7 +1591,7 @@ function renderBalanceProfileContent(): string {
     <div class="balance-profile-actions">
       ${isRunning
         ? `<button id="balance-cancel" type="button" class="toolbar-button" data-ui-action="cancel-balance-profiles" aria-label="Cancel balance profile run" ${balanceProfileRun.phase === 'cancelling' ? 'disabled' : ''}>${balanceProfileRun.phase === 'cancelling' ? 'Cancelling…' : 'Cancel run'}</button>`
-        : `<button id="balance-run" type="button" class="toolbar-button" data-ui-action="run-balance-profiles">${balanceProfileRun.phase === 'idle' ? 'Run profiles' : 'Run profiles again'}</button>`}
+        : `<button id="balance-run" type="button" class="toolbar-button" data-ui-action="${isBaselineRegression ? 'run-baseline-regression' : 'run-balance-profiles'}">${isBaselineRegression ? (balanceProfileRun.phase === 'idle' ? 'Run baseline regression' : 'Run baseline regression again') : (balanceProfileRun.phase === 'idle' ? 'Run profiles' : 'Run profiles again')}</button>`}
       <button id="balance-export" type="button" class="toolbar-button" data-ui-action="export-balance-profiles" ${balanceProfileRun.completed.length === 0 ? 'disabled' : ''}>Export completed reports</button>
     </div>
     <p class="game-report-note">Each report records its actual options, seed range, engine/rulebook/ruleset stamps, and per-game cap outcomes. No data is uploaded; export is a local download you start.</p>
@@ -1614,8 +1624,9 @@ function updateBalanceProgress(response: Extract<BalanceProfileWorkerResponse, {
   if (progress) progress.value = balanceGamesCompleted();
   const count = document.querySelector<HTMLElement>('.balance-progress-count');
   if (count) {
-    const total = BALANCE_VALIDATION_PROFILES.reduce((sum, profile) => sum + profile.options.games, 0);
-    count.textContent = `${balanceGamesCompleted()} of ${total} scheduled games · ${balanceProfileRun.completed.length} of ${BALANCE_VALIDATION_PROFILES.length} profiles complete`;
+    const profiles = profilesForSuite(balanceProfileRun.suite);
+    const total = profiles.reduce((sum, profile) => sum + profile.options.games, 0);
+    count.textContent = `${balanceGamesCompleted()} of ${total} scheduled games · ${balanceProfileRun.completed.length} of ${profiles.length} profiles complete`;
   }
 }
 
@@ -1666,7 +1677,7 @@ function failBalanceProfileRun(message: string): void {
   updateBalanceProfilePanel();
 }
 
-function startBalanceProfileRun(): void {
+function startBalanceProfileRun(suite: BalanceProfileSuite): void {
   if (profileWorker) throw new Error('A balance profile run is already active.');
   if (
     balanceProfileRun.completed.length > 0 &&
@@ -1675,18 +1686,20 @@ function startBalanceProfileRun(): void {
   ) {
     return;
   }
+  const profiles = profilesForSuite(suite);
   balanceProfileRun = {
+    suite,
     phase: 'running',
     completed: [],
     activeProfileId: null,
     profileIndex: 0,
     gamesCompleted: 0,
-    gamesTotal: BALANCE_VALIDATION_PROFILES.reduce((total, profile) => total + profile.options.games, 0),
+    gamesTotal: profiles.reduce((total, profile) => total + profile.options.games, 0),
     error: null,
     exportMessage: null,
     exportedProfileCount: 0,
   };
-  activeLearningPanel = 'balance';
+  activeLearningPanel = suite === 'baseline-regression' ? 'baseline-regression' : 'balance';
   try {
     profileWorker = new Worker(new URL('../simulation/profile-worker.ts', import.meta.url), { type: 'module' });
     profileWorker.onmessage = (event: MessageEvent<BalanceProfileWorkerResponse>) => handleBalanceProfileMessage(event.data);
@@ -1695,7 +1708,7 @@ function startBalanceProfileRun(): void {
     };
     profileWorker.onmessageerror = () => failBalanceProfileRun('The balance profile worker sent an unreadable message.');
     render({ focus: '#learning-panel-title' });
-    const request: BalanceProfileWorkerRequest = { type: 'start' };
+    const request: BalanceProfileWorkerRequest = { type: 'start', suite };
     profileWorker.postMessage(request);
   } catch (error) {
     profileWorker?.terminate();
@@ -1720,11 +1733,14 @@ function exportBalanceProfileResults(): void {
   if (balanceProfileRun.completed.length === 0) {
     throw new Error('Complete at least one balance profile before exporting reports.');
   }
+  const profiles = profilesForSuite(balanceProfileRun.suite);
+  const isBaselineRegression = balanceProfileRun.suite === 'baseline-regression';
   const bundle = {
-    format: 'crossroads-balance-validation-run',
+    format: isBaselineRegression ? 'crossroads-baseline-regression-run' : 'crossroads-balance-validation-run',
     schemaVersion: 1,
+    suite: balanceProfileRun.suite,
     status: balanceProfileRun.phase,
-    profilesExpected: BALANCE_VALIDATION_PROFILES.length,
+    profilesExpected: profiles.length,
     profilesCompleted: balanceProfileRun.completed.map(({ profile, report }) => ({
       id: profile.id,
       label: profile.label,
@@ -1737,7 +1753,7 @@ function exportBalanceProfileResults(): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `crossroads-balance-profiles-${bundle.profilesCompleted.length}-of-${bundle.profilesExpected}.json`;
+  link.download = `${isBaselineRegression ? 'crossroads-baseline-regression' : 'crossroads-balance-profiles'}-${bundle.profilesCompleted.length}-of-${bundle.profilesExpected}.json`;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   balanceProfileRun.exportedProfileCount = balanceProfileRun.completed.length;
@@ -1784,10 +1800,11 @@ function renderLearningPanel(): string {
     replay: { title: 'Replay', eyebrow: 'Browse deterministic command history' },
     history: { title: 'History', eyebrow: 'Events and command cursor' },
     balance: { title: 'Balance profiles', eyebrow: 'Local M11 screening runs' },
+    'baseline-regression': { title: 'Baseline regression', eyebrow: 'Rulebook page 8 game formats' },
     settings: { title: 'Settings', eyebrow: 'Local display preferences and game setup' },
   };
   const { title, eyebrow } = details[activeLearningPanel];
-  const content = activeLearningPanel === 'balance'
+  const content = activeLearningPanel === 'balance' || activeLearningPanel === 'baseline-regression'
     ? renderBalanceProfileContent()
     : activeLearningPanel === 'settings'
       ? renderSettingsContent()
@@ -1970,6 +1987,7 @@ function render(options: { focus?: string } = {}): void {
     <button id="toolbar-history" type="button" class="toolbar-button" data-learning-action="history" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'history'}">History</button>
     <button id="toolbar-settings" type="button" class="toolbar-button" data-learning-action="settings" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'settings'}">Settings</button>
     <button id="toolbar-balance" type="button" class="toolbar-button" data-learning-action="balance" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'balance'}">Balance profiles</button>
+    <button id="toolbar-baseline-regression" type="button" class="toolbar-button" data-learning-action="baseline-regression" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'baseline-regression'}">Baseline regression</button>
     <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
     <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
     <button type="button" class="toolbar-button" data-ui-action="save" ${!session ? 'disabled' : ''}>Save in browser</button>
@@ -2194,7 +2212,10 @@ function executeUiAction(action: string): void {
         return;
       }
       case 'run-balance-profiles':
-        startBalanceProfileRun();
+        startBalanceProfileRun('balance');
+        return;
+      case 'run-baseline-regression':
+        startBalanceProfileRun('baseline-regression');
         return;
       case 'cancel-balance-profiles':
         cancelBalanceProfileRun();
@@ -2465,14 +2486,21 @@ app.addEventListener('click', (event) => {
     render({ focus: `#toolbar-${closingPanel}` });
     return;
   }
-  if (action === 'balance') {
-    if (activeLearningPanel === 'balance') {
+  if (action === 'balance' || action === 'baseline-regression') {
+    const suite: BalanceProfileSuite = action === 'baseline-regression' ? 'baseline-regression' : 'balance';
+    const panel: LearningPanelName = suite === 'baseline-regression' ? 'baseline-regression' : 'balance';
+    const toolbarId = suite === 'baseline-regression' ? '#toolbar-baseline-regression' : '#toolbar-balance';
+    if (activeLearningPanel === panel) {
       activeLearningPanel = null;
-      render({ focus: '#toolbar-balance' });
-    } else if (balanceProfileRun.phase === 'idle') {
-      startBalanceProfileRun();
+      render({ focus: toolbarId });
+    } else if (profileWorker) {
+      activeLearningPanel =
+        balanceProfileRun.suite === 'baseline-regression' ? 'baseline-regression' : 'balance';
+      render({ focus: '#learning-panel-title' });
+    } else if (balanceProfileRun.phase === 'idle' || balanceProfileRun.suite !== suite) {
+      startBalanceProfileRun(suite);
     } else {
-      activeLearningPanel = 'balance';
+      activeLearningPanel = panel;
       render({ focus: '#learning-panel-title' });
     }
     return;

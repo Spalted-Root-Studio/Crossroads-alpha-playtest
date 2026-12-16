@@ -2,7 +2,8 @@
 
 import { runSimulationBatchAsync } from './batch';
 import {
-  BALANCE_VALIDATION_PROFILES,
+  profilesForSuite,
+  type BalanceProfileSuite,
   type BalanceProfileWorkerRequest,
   type BalanceProfileWorkerResponse,
 } from './profiles';
@@ -22,17 +23,18 @@ worker.addEventListener('message', (event: MessageEvent<BalanceProfileWorkerRequ
     return;
   }
   if (event.data.type === 'start' && !running) {
-    void runProfiles();
+    void runProfiles(event.data.suite ?? 'balance');
   }
 });
 
-async function runProfiles(): Promise<void> {
+async function runProfiles(suite: BalanceProfileSuite): Promise<void> {
   running = true;
   cancellationRequested = false;
-  const profileCount = BALANCE_VALIDATION_PROFILES.length;
+  const profiles = profilesForSuite(suite);
+  const profileCount = profiles.length;
 
   try {
-    for (const [profileIndex, profile] of BALANCE_VALIDATION_PROFILES.entries()) {
+    for (const [profileIndex, profile] of profiles.entries()) {
       let gamesCompleted = 0;
       const report = await runSimulationBatchAsync(profile.options, {
         shouldCancel: () => cancellationRequested,
