@@ -168,25 +168,23 @@ function canScoreWithCommand(state: GameState, command: Command): boolean {
     command.type === 'dash' ||
     command.type === 'bonusMove' ||
     command.type === 'merchantReveal' ||
-    command.type === 'merchantTrade'
+    command.type === 'merchantBargainStart' ||
+    command.type === 'merchantTrade' ||
+    command.type === 'merchantBargain'
   ) {
     return true;
   }
   return command.type === 'action' && actionCanScore(state, command);
 }
 
-function bestImmediatePoints(state: GameState, player: number, tradeDepth = 1): number {
+function bestImmediatePoints(state: GameState, player: number, tradeDepth = 3): number {
   let best = 0;
   for (const command of legalCommands(state)) {
     if (!canScoreWithCommand(state, command)) continue;
     const next = apply(state, command).state;
     const gain = scoreGain(state, next, player);
     if (gain > best) best = gain;
-    if (
-      tradeDepth > 0 &&
-      next.phase === 'trade' &&
-      next.pendingTrade?.step === 'select'
-    ) {
+    if (tradeDepth > 0 && next.phase === 'trade' && next.pendingTrade) {
       best = Math.max(best, gain + bestImmediatePoints(next, player, tradeDepth - 1));
     }
   }
@@ -702,7 +700,8 @@ function rolloutSeed(state: GameState, rolloutIndex: number, salt: string): numb
       return [id, character.status, character.pos];
     }),
     stacks: state.stacks.map((stack) => [stack.pos, stack.cards.length, stack.cards.at(-1)]),
-    barriers: state.barriers.map(({ seg, temporary }) => [seg, Boolean(temporary)]),
+    barriers: state.barriers.map(({ seg }) => seg),
+    wards: state.wards.map(({ creatorId, position }) => [creatorId, position]),
     logLength: state.log.length,
   };
   return hash(`${state.config.seed}:${JSON.stringify(publicState)}:${rolloutIndex}:${salt}`);

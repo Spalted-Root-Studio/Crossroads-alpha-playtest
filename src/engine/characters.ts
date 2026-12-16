@@ -6,6 +6,7 @@ import {
   lineOfSight,
   PERIMETER,
   isAdjacent,
+  neighbors,
   segKey,
   segmentsShareIntersection,
   SIZE,
@@ -24,7 +25,7 @@ import {
   isSegmentBlocked,
   log,
   movementDestinationsFrom,
-  removeTemporaryBarrier,
+  actionTargetsFor,
   returnCharacter,
   sanctuaryProtects,
   stackWithinMoves,
@@ -44,11 +45,12 @@ export const ACTION_REFERENCE: Readonly<Record<string, AbilityReference>> = {
   reshape: {
     name: 'Reshape',
     description:
-      'Place on any clear segment sharing an intersection with an existing barrier, or remove any barrier anywhere. Up to 20 permanent barriers may be in play; a temporary barrier does not count toward that cap.',
+      'Place on any clear segment sharing an intersection with an existing barrier, or remove any barrier anywhere. Up to 20 barriers may be in play.',
   },
   inspire: {
-    name: 'Inspire',
-    description: 'Move another ready character one normal movement. Cards it claims score for the active player.',
+    name: 'Inspire / Encore',
+    description:
+      'Choose a ready Hero to move with Inspire or an exhausted Hero to move with Encore. Each moves one normal movement and remains in its current status; either may claim for the active player.',
   },
   revive: {
     name: 'Revive',
@@ -56,16 +58,18 @@ export const ACTION_REFERENCE: Readonly<Record<string, AbilityReference>> = {
   },
   deceive: {
     name: 'Deceive',
-    description: 'Move the top card of a stack within three legal normal moves to the bottom.',
+    description:
+      'Within three legal normal moves, Conceal a stack’s top card at its bottom or Pilfer it onto the top of any other stack.',
   },
   teleport: {
     name: 'Teleport',
     description:
       'Swap with a character in line of sight. Teleport is unavailable after ordinary Move; choosing it first consumes that Move even if the check fails. Natural-20 bonus movement remains separate.',
   },
-  protect: {
-    name: 'Protect',
-    description: 'Place a temporary barrier on any clear segment anywhere on the map. Only one temporary barrier may exist at a time.',
+  ward: {
+    name: 'Ward',
+    description:
+      'Choose an empty or occupied intersection one normal move away. A Hero there cannot be targeted by another Hero Action until the creator’s next activation; Ward does not block movement or claiming. When Shift copies Ward, the Shapeshifter is the creator.',
   },
   kill: {
     name: 'Kill',
@@ -99,14 +103,19 @@ export const PASSIVE_REFERENCE: Readonly<Record<PassiveId, AbilityReference>> = 
     name: 'Trade',
     description: 'When claiming, reveal up to three top cards, keep one, and return the others in any order.',
   },
+  bargain: {
+    name: 'Bargain',
+    description: 'When claiming, reveal up to two top cards, score one, and discard the other.',
+  },
   restrain: {
     name: 'Restrain',
-    description: 'While ready, adjacent characters cannot Dash or Short Rest and take a −2 penalty on ability checks.',
+    description:
+      'While ready, adjacent Heroes cannot Dash or Short Rest, and their normal movement is limited to one segment. Their Hero Action checks take −2.',
   },
   vault: {
     name: 'Vault',
     description:
-      'Once per activation, enhance one Move or Dash to travel exactly two connected segments, ignoring up to one obstruction; other movements are one segment. Inspire may use Vault without spending the Monk’s next activation allowance.',
+      'Once per activation, enhance one Move or Dash to travel exactly two connected segments, ignoring up to one obstruction; other movements are one segment. Inspire or Encore may use Vault without spending the Monk’s next activation allowance unless Restrain limits the movement.',
   },
 };
 
@@ -117,9 +126,9 @@ export const CORE_CHARACTERS: readonly CharacterDef[] = [
   { id: 'cleric', name: 'Cleric', action: 'revive', dc: 10, passives: ['sanctuary'] },
   { id: 'rogue', name: 'Rogue', action: 'deceive', dc: 10 },
   { id: 'ranger', name: 'Ranger', dc: 13, passives: ['stride'] },
-  { id: 'sorcerer', name: 'Sorcerer', action: 'teleport', dc: 12 },
-  { id: 'merchant', name: 'Merchant', dc: 10, passives: ['trade'] },
-  { id: 'sentinel', name: 'Sentinel', action: 'protect', dc: 8 },
+  { id: 'sorcerer', name: 'Sorcerer', action: 'teleport', dc: 14, dashDc: 12 },
+  { id: 'merchant', name: 'Merchant', dc: 10, passives: ['trade', 'bargain'] },
+  { id: 'sentinel', name: 'Sentinel', action: 'ward', dc: 8 },
   { id: 'assassin', name: 'Assassin', action: 'kill', dc: 10 },
 ];
 
@@ -137,10 +146,6 @@ function actorPosition(state: GameState, characterId: string): Pos | null {
   return state.characters[characterId]?.pos ?? null;
 }
 
-function permanentBarrierCount(state: GameState): number {
-  return state.barriers.filter((barrier) => !barrier.temporary).length;
-}
-
 function attackCrossesBarrier(state: GameState, from: Pos, to: Pos): boolean {
   return isSegmentBlocked(state, segKey(from, to));
 }
@@ -151,7 +156,7 @@ function targetString(target: ActionTarget, key: 'characterId' | 'copyCharacterI
   return value;
 }
 
-function targetPosition(target: ActionTarget, key: 'to' | 'stackPos'): Pos {
+function targetPosition(target: ActionTarget, key: 'to' | 'stackPos' | 'fromStackPos' | 'toStackPos'): Pos {
   const value = target[key];
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= SIZE * SIZE) {
     throw new Error(`Action target requires a valid ${key}`);
@@ -201,7 +206,7 @@ registerAction({
       operation: 'remove',
       seg: barrier.seg,
     }));
-    if (permanentBarrierCount(state) < 20) {
+    if (state.barriers.length < 20) {
       for (const seg of ALL_SEGMENTS) {
         if (
           !isSegmentBlocked(state, seg) &&
@@ -219,7 +224,7 @@ registerAction({
       if (
         !isValidSegment(seg) ||
         isSegmentBlocked(draft, seg) ||
-        permanentBarrierCount(draft) >= 20 ||
+        draft.barriers.length >= 20 ||
         !draft.barriers.some((barrier) => segmentsShareIntersection(seg, barrier.seg))
       ) {
         throw new Error('Barrier can no longer be placed');
@@ -243,7 +248,7 @@ registerAction({
   id: 'inspire',
   targets: (state, actorId) =>
     inPlay(state).flatMap((character) => {
-      if (character.id === actorId || character.status !== 'ready' || character.pos === null) return [];
+      if (character.id === actorId || character.pos === null) return [];
       return movementDestinationsFrom(state, character.id, character.pos).map((to) => ({
         characterId: character.id,
         to,
@@ -252,7 +257,9 @@ registerAction({
   resolve: (draft, _actorId, target) => {
     const characterId = targetString(target, 'characterId');
     const character = draft.characters[characterId];
-    if (!character || character.pos === null) throw new Error('Inspired character is no longer in play');
+    if (!character || character.pos === null || character.status === 'eliminated') {
+      throw new Error('Moved character is no longer in play');
+    }
     finishMovement(draft, characterId, character.pos, targetPosition(target, 'to'));
   },
 });
@@ -276,14 +283,50 @@ registerAction({
   targets: (state, actorId) =>
     state.stacks
       .filter((stack) => stack.cards.length > 0 && stackWithinMoves(state, actorId, stack.pos, 3))
-      .map((stack) => ({ stackPos: stack.pos })),
+      .flatMap((stack) => [
+        { stackPos: stack.pos },
+        ...state.stacks
+          .filter((destination) => destination.pos !== stack.pos)
+          .map((destination) => ({
+            operation: 'pilfer',
+            fromStackPos: stack.pos,
+            toStackPos: destination.pos,
+          })),
+      ]),
   resolve: (draft, actorId, target) => {
+    if (target.operation === 'pilfer') {
+      const fromStackPos = targetPosition(target, 'fromStackPos');
+      const toStackPos = targetPosition(target, 'toStackPos');
+      const source = draft.stacks.find((candidate) => candidate.pos === fromStackPos);
+      const destination = draft.stacks.find((candidate) => candidate.pos === toStackPos);
+      if (
+        !source ||
+        !destination ||
+        source === destination ||
+        source.cards.length === 0 ||
+        !stackWithinMoves(draft, actorId, fromStackPos, 3)
+      ) {
+        throw new Error('Pilfer source is no longer available or in range');
+      }
+      const card = source.cards.pop()!;
+      destination.cards.push(card);
+      log(draft, 'deceive', `${charName(draft, actorId)} pilfers the top card to another stack`, {
+        characterId: actorId,
+        fromStackPos,
+        toStackPos,
+        card,
+      });
+      return;
+    }
+
     const stackPos = targetPosition(target, 'stackPos');
     const stack = draft.stacks.find((candidate) => candidate.pos === stackPos);
-    if (!stack || stack.cards.length === 0) throw new Error('Target stack is no longer available');
+    if (!stack || stack.cards.length === 0 || !stackWithinMoves(draft, actorId, stackPos, 3)) {
+      throw new Error('Target stack is no longer available or in range');
+    }
     const card = stack.cards.pop()!;
     stack.cards.unshift(card);
-    log(draft, 'deceive', `${charName(draft, actorId)} moves the top card to the bottom`, {
+    log(draft, 'deceive', `${charName(draft, actorId)} conceals the top card at the bottom of its stack`, {
       characterId: actorId,
       stackPos: stack.pos,
       card,
@@ -328,27 +371,25 @@ registerAction({
 });
 
 registerAction({
-  id: 'protect',
-  targets: (state) => {
-    if (state.barriers.some((barrier) => barrier.temporary)) {
-      return [];
-    }
-    return ALL_SEGMENTS.filter((seg) => !isSegmentBlocked(state, seg))
-      .map((seg) => ({ seg }));
+  id: 'ward',
+  targets: (state, actorId) => {
+    const from = actorPosition(state, actorId);
+    if (from === null) return [];
+    return neighbors(from)
+      .filter((to) => !isSegmentBlocked(state, segKey(from, to)))
+      .map((to) => ({ to }));
   },
   resolve: (draft, actorId, target) => {
-    const seg = targetString(target, 'seg');
-    if (
-      !isValidSegment(seg) ||
-      isSegmentBlocked(draft, seg) ||
-      draft.barriers.some((barrier) => barrier.temporary)
-    ) {
-      throw new Error('Temporary barrier can no longer be placed');
+    const from = actorPosition(draft, actorId);
+    const to = targetPosition(target, 'to');
+    if (from === null || !neighbors(from).includes(to) || isSegmentBlocked(draft, segKey(from, to))) {
+      throw new Error('Ward position is no longer within one normal move');
     }
-    draft.barriers.push({ seg, temporary: { creatorId: actorId, player: draft.currentPlayer } });
-    log(draft, 'protect', `${charName(draft, actorId)} places a temporary barrier on ${seg}`, {
+    draft.wards = draft.wards.filter((ward) => ward.creatorId !== actorId);
+    draft.wards.push({ position: to, creatorId: actorId });
+    log(draft, 'ward', `${charName(draft, actorId)} wards ${to}`, {
       characterId: actorId,
-      seg,
+      position: to,
     });
   },
 });
@@ -448,11 +489,7 @@ registerAction({
       if (!source || source.status === 'eliminated' || source.pos === null || !sourceAction || sourceAction === 'shift') {
         continue;
       }
-      const targetState =
-        sourceAction === 'protect' && state.barriers.some((barrier) => barrier.temporary)
-          ? { ...state, barriers: state.barriers.filter((barrier) => !barrier.temporary) }
-          : state;
-      for (const copiedTarget of getAction(sourceAction).targets(targetState, actorId)) {
+      for (const copiedTarget of actionTargetsFor(state, actorId, sourceAction)) {
         targets.push({ copyCharacterId: sourceId, copiedTarget });
       }
     }
@@ -466,12 +503,6 @@ registerAction({
       throw new Error('Shift source is no longer in play with a copyable Action');
     }
     const copiedTarget = targetRecord(target, 'copiedTarget');
-    if (sourceDef.action === 'protect' && removeTemporaryBarrier(draft)) {
-      log(draft, 'barrierReplace', 'Shift removes the existing temporary barrier before copying Protect', {
-        characterId: actorId,
-        sourceId,
-      });
-    }
     log(draft, 'shift', `${charName(draft, actorId)} copies ${charName(draft, sourceId)}’s ${sourceDef.action}`, {
       characterId: actorId,
       sourceId,

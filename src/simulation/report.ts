@@ -402,10 +402,7 @@ function activityMetrics(state: GameState): ActivityMetrics {
       const characterId = readCharacterId(entry.data?.characterId, 'card-stack interaction event');
       requireMetric(characterId, 'card-stack interaction event').cardStackInteractionCount++;
     }
-    if (
-      (entry.type === 'reshape' || entry.type === 'protect' || entry.type === 'barrierReplace') &&
-      !wasRolledBack(index)
-    ) {
+    if (entry.type === 'reshape' && !wasRolledBack(index)) {
       const characterId = readCharacterId(entry.data?.characterId, 'barrier interaction event');
       requireMetric(characterId, 'barrier interaction event').barrierInteractionCount++;
     }

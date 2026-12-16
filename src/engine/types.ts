@@ -7,12 +7,14 @@ export interface CharacterDef {
   name: string;
   /** Id of a registered Action handler; omitted for passive-only characters. */
   action?: string;
-  /** Fixed Difficulty Class for the Action; also used for Dash, which defaults to 10 when absent. */
+  /** Difficulty Class for the Action. */
   dc?: number;
+  /** Optional Dash DC override; otherwise the Action DC or 10 is used. */
+  dashDc?: number;
   passives?: PassiveId[];
 }
 
-export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'restrain' | 'vault';
+export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'bargain' | 'restrain' | 'vault';
 
 export const BOT_STRATEGIES = ['hybrid', 'pointFocused', 'obstructionFocused', 'planAhead', 'strategicMonteCarlo'] as const;
 export type BotStrategy = (typeof BOT_STRATEGIES)[number];
@@ -63,8 +65,11 @@ export interface CharacterState {
 
 export interface Barrier {
   seg: SegmentKey;
-  /** Present for the single temporary barrier (Sentinel's Protect). */
-  temporary?: { creatorId: string; player: number };
+}
+
+export interface Ward {
+  position: Pos;
+  creatorId: string;
 }
 
 export interface Stack {
@@ -91,6 +96,7 @@ export interface Snapshot {
   characters: Record<string, CharacterState>;
   stacks: Stack[];
   barriers: Barrier[];
+  wards: Ward[];
   players: PlayerState[];
   discard: Card[];
   restoreExclusions: string[];
@@ -124,7 +130,7 @@ export type PendingTrade = TradeContext &
   (
     | { step: 'reveal' }
     /** Revealed cards, top first; they remain on the stack until the selection is complete. */
-    | { step: 'select'; cards: Card[] }
+    | { step: 'select'; mode: 'trade' | 'bargain'; cards: Card[] }
   );
 
 export interface EndWindow {
@@ -189,7 +195,8 @@ export interface GameState {
   deck: Card[];
   discard: Card[];
   barriers: Barrier[];
-  /** Setup-roll count; Reshape may exceed it, up to 20 permanent barriers. */
+  wards: Ward[];
+  /** Setup-roll count; Reshape may exceed it, up to 20 total barriers. */
   barrierCap: number;
   barriersToPlace: number;
   /** Characters returned exhausted by Undeath cannot be restored in that activation. */
@@ -222,8 +229,10 @@ export type Command =
   | { type: 'noAction' }
   | { type: 'action'; target: ActionTarget; roll?: number }
   | { type: 'merchantReveal'; count: number }
+  | { type: 'merchantBargainStart' }
   /** returnOrder lists the unkept revealed-card indexes from top to bottom. */
   | { type: 'merchantTrade'; keepIndex: number; returnOrder: number[] }
+  | { type: 'merchantBargain'; keepIndex: number }
   | { type: 'bonusMove'; to: Pos | null }
   | { type: 'endActivation' }
   | { type: 'restore'; characterId: string }

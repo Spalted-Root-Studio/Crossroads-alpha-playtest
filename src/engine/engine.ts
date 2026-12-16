@@ -113,6 +113,7 @@ function validateConfig(config: GameConfig): void {
           character.name !== expected.name ||
           character.action !== expected.action ||
           character.dc !== expected.dc ||
+          character.dashDc !== expected.dashDc ||
           JSON.stringify(character.passives ?? []) !== JSON.stringify(expected.passives ?? [])
         );
       })
@@ -131,6 +132,7 @@ function validateConfig(config: GameConfig): void {
     if (ids.has(c.id)) illegal(`Duplicate character id "${c.id}"`);
     ids.add(c.id);
     if (c.dc !== undefined && !inRange(c.dc, [1, 20])) illegal(`Character ${c.id} needs a DC of 1–20`);
+    if (c.dashDc !== undefined && !inRange(c.dashDc, [1, 20])) illegal(`Character ${c.id} needs a Dash DC of 1–20`);
     if (c.action !== undefined) {
       if (!hasAction(c.action)) illegal(`Unknown action "${c.action}" for ${c.id}`);
       if (c.action !== 'shift' && c.dc === undefined) illegal(`Character ${c.id} needs a DC of 1–20`);
@@ -138,7 +140,7 @@ function validateConfig(config: GameConfig): void {
     if (c.passives !== undefined) {
       if (
         !Array.isArray(c.passives) ||
-        c.passives.some((passive) => !['sanctuary', 'stride', 'trade', 'restrain', 'vault'].includes(passive))
+        c.passives.some((passive) => !['sanctuary', 'stride', 'trade', 'bargain', 'restrain', 'vault'].includes(passive))
       ) {
         illegal(`Unknown passive for ${c.id}`);
       }
@@ -214,6 +216,7 @@ export function createGame(config: GameConfig): GameState {
     deck: [],
     discard: [],
     barriers: [],
+    wards: [],
     barrierCap: 0,
     barriersToPlace: 0,
     restoreExclusions: [],
@@ -299,10 +302,6 @@ function dealAndStart(draft: GameState): void {
 // ---------- Turn flow ----------
 
 function startTurn(draft: GameState): void {
-  // Temporary barriers expire at the start of their activating player's next turn.
-  const before = draft.barriers.length;
-  draft.barriers = draft.barriers.filter((b) => b.temporary?.player !== draft.currentPlayer);
-  if (draft.barriers.length < before) log(draft, 'barrierExpire', 'Temporary barrier expires');
   draft.restReservations = draft.restReservations.filter(
     (reservation) =>
       reservation.player !== draft.currentPlayer &&
@@ -325,8 +324,8 @@ function startTurn(draft: GameState): void {
     draft.phase = 'restore';
     return;
   }
-  // Confirmed ruling 29: once every player has skipped with nothing to restore (so every temporary
-  // barrier has expired and the board can no longer change), the game ends and is scored normally.
+  // Confirmed ruling 29: once every player has skipped with nothing to restore and the board can no longer change,
+  // the game ends and is scored normally.
   if (++draft.idleTurns >= draft.players.length) {
     log(draft, 'turnComplete', `${draft.players[draft.currentPlayer]!.name}'s turn is complete`, {
       player: draft.currentPlayer,
@@ -470,13 +469,27 @@ function tradeCommands(state: GameState, pending: PendingTrade): Command[] {
   if (pending.step === 'reveal') {
     const stack = stackAt(state, pending.stackPos);
     if (!stack || stack.cards.length === 0) throw new Error('Merchant Trade stack has no cards to reveal');
-    return Array.from({ length: Math.min(3, stack.cards.length) }, (_, index) => ({
-      type: 'merchantReveal',
-      count: index + 1,
-    }));
+    const passives = charDef(state, pending.merchantId).passives ?? [];
+    const commands: Command[] = [];
+    if (passives.includes('trade')) {
+      commands.push(
+        ...Array.from({ length: Math.min(3, stack.cards.length) }, (_, index) => ({
+          type: 'merchantReveal' as const,
+          count: index + 1,
+        })),
+      );
+    }
+    if (passives.includes('bargain')) {
+      commands.push({ type: 'merchantBargainStart' });
+    }
+    return commands;
   }
   const out: Command[] = [];
   for (let keepIndex = 0; keepIndex < pending.cards.length; keepIndex++) {
+    if (pending.mode === 'bargain') {
+      out.push({ type: 'merchantBargain', keepIndex });
+      continue;
+    }
     const returned = pending.cards.map((_, index) => index).filter((index) => index !== keepIndex);
     out.push({ type: 'merchantTrade', keepIndex, returnOrder: returned });
     if (returned.length === 2) out.push({ type: 'merchantTrade', keepIndex, returnOrder: returned.slice().reverse() });
@@ -541,18 +554,48 @@ function revealTrade(draft: GameState, count: number): void {
   }
   const pending = draft.pendingTrade;
   const stack = stackAt(draft, pending.stackPos);
-  if (!stack || !inRange(count, [1, Math.min(3, stack.cards.length)])) illegal('Illegal Merchant Trade reveal count');
+  if (
+    !charDef(draft, pending.merchantId).passives?.includes('trade') ||
+    !stack ||
+    !inRange(count, [1, Math.min(3, stack.cards.length)])
+  ) {
+    illegal('Illegal Merchant Trade reveal count');
+  }
   const cards = stack.cards.slice(-count).reverse();
-  draft.pendingTrade = { ...pending, step: 'select', cards };
-  log(draft, 'tradeReveal', `${charName(draft, pending.merchantId)} reveals ${cards.map(cardLabel).join(', ')}`, {
+  draft.pendingTrade = { ...pending, step: 'select', mode: 'trade', cards };
+  log(draft, 'tradeReveal', `${charName(draft, pending.merchantId)} reveals ${cards.map(cardLabel).join(', ')} for Trade`, {
     characterId: pending.merchantId,
     stackPos: pending.stackPos,
+    ability: 'trade',
+    cards,
+  });
+}
+
+function startBargain(draft: GameState): void {
+  if (draft.phase !== 'trade' || !draft.pendingTrade || draft.pendingTrade.step !== 'reveal') {
+    illegal('No Merchant claim is waiting for an ability choice');
+  }
+  const pending = draft.pendingTrade;
+  if (!charDef(draft, pending.merchantId).passives?.includes('bargain')) illegal('Merchant Bargain is unavailable');
+  const stack = stackAt(draft, pending.stackPos);
+  if (!stack || stack.cards.length === 0) illegal('Merchant Bargain stack has no cards');
+  const cards = stack.cards.slice(-Math.min(2, stack.cards.length)).reverse();
+  draft.pendingTrade = { ...pending, step: 'select', mode: 'bargain', cards };
+  log(draft, 'tradeReveal', `${charName(draft, pending.merchantId)} reveals ${cards.map(cardLabel).join(', ')} for Bargain`, {
+    characterId: pending.merchantId,
+    stackPos: pending.stackPos,
+    ability: 'bargain',
     cards,
   });
 }
 
 function completeTrade(draft: GameState, cmd: Extract<Command, { type: 'merchantTrade' }>): void {
-  if (draft.phase !== 'trade' || !draft.pendingTrade || draft.pendingTrade.step !== 'select') {
+  if (
+    draft.phase !== 'trade' ||
+    !draft.pendingTrade ||
+    draft.pendingTrade.step !== 'select' ||
+    draft.pendingTrade.mode !== 'trade'
+  ) {
     illegal('No Merchant Trade selection is pending');
   }
   const pending = draft.pendingTrade;
@@ -586,6 +629,47 @@ function completeTrade(draft: GameState, cmd: Extract<Command, { type: 'merchant
     stackPos: pending.stackPos,
     kept,
     returned,
+  });
+  draft.pendingTrade = null;
+  draft.phase = 'activation';
+  resolveCriticalBonus(draft);
+}
+
+function completeBargain(draft: GameState, cmd: Extract<Command, { type: 'merchantBargain' }>): void {
+  if (
+    draft.phase !== 'trade' ||
+    !draft.pendingTrade ||
+    draft.pendingTrade.step !== 'select' ||
+    draft.pendingTrade.mode !== 'bargain'
+  ) {
+    illegal('No Merchant Bargain selection is pending');
+  }
+  const pending = draft.pendingTrade;
+  if (!tradeCommands(draft, pending).some((choice) => choice.type === 'merchantBargain' && choice.keepIndex === cmd.keepIndex)) {
+    illegal('Illegal Merchant Bargain selection');
+  }
+  const kept = pending.cards[cmd.keepIndex]!;
+  const discarded = pending.cards.filter((_, index) => index !== cmd.keepIndex);
+  const stack = stackAt(draft, pending.stackPos);
+  if (!stack) illegal('Merchant Bargain stack no longer exists');
+  const revealed = stack.cards.slice(-pending.cards.length).reverse();
+  if (
+    revealed.length !== pending.cards.length ||
+    revealed.some((card, index) => card.rank !== pending.cards[index]!.rank || card.suit !== pending.cards[index]!.suit)
+  ) {
+    illegal('Merchant Bargain cards no longer match the stack');
+  }
+  stack.cards.splice(stack.cards.length - pending.cards.length, pending.cards.length);
+  draft.discard.push(...discarded);
+  const player = draft.players[draft.currentPlayer]!;
+  player.score += cardPoints(kept);
+  player.claimed.push(kept);
+  log(draft, 'trade', `${charName(draft, pending.merchantId)} bargains for ${cardLabel(kept)}`, {
+    characterId: pending.merchantId,
+    stackPos: pending.stackPos,
+    ability: 'bargain',
+    kept,
+    discarded,
   });
   draft.pendingTrade = null;
   draft.phase = 'activation';
@@ -722,6 +806,11 @@ function execute(draft: GameState, cmd: Command): void {
       const c = draft.characters[cmd.characterId];
       if (!c || c.status !== 'ready' || c.pos === null) illegal(`${cmd.characterId} is not a ready character`);
       if (!canActivateCharacter(draft, c.id)) illegal(`${cmd.characterId} is reserved for its player's next turn`);
+      const expiredWards = draft.wards.filter((ward) => ward.creatorId === c.id);
+      if (expiredWards.length > 0) {
+        draft.wards = draft.wards.filter((ward) => ward.creatorId !== c.id);
+        log(draft, 'wardExpire', `${charName(draft, c.id)}'s Ward expires`);
+      }
       draft.activation = {
         characterId: c.id,
         startPos: c.pos,
@@ -825,6 +914,14 @@ function execute(draft: GameState, cmd: Command): void {
     }
     case 'merchantTrade': {
       completeTrade(draft, cmd);
+      return;
+    }
+    case 'merchantBargainStart': {
+      startBargain(draft);
+      return;
+    }
+    case 'merchantBargain': {
+      completeBargain(draft, cmd);
       return;
     }
     case 'merchantReveal': {

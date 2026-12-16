@@ -2,16 +2,16 @@
 export const RULEBOOK = {
   path: 'rulebook/src/crossroads.html',
   /** Last commit touching the rulebook source. */
-  commit: '6f25249048dd34de8f5687c397e5da2f6dfb9a3a',
+  commit: '222670c67238b5fb1723888710a9563b2632adc3',
   /** Git blob hash of the current rulebook source. */
-  blob: '6842caadcf68acc19ec7aedbd05fd569271aa2a7',
+  blob: 'a0ff0075c039a4179fbec8409637e6d39bddf803',
 } as const;
 
-export const ENGINE_VERSION = '0.10.0';
+export const ENGINE_VERSION = '0.11.0';
 
 export const PLAYTEST_RULESET = {
   id: 'crossroads-digital-playtest',
-  version: '0.10.0-experimental.1',
+  version: '0.11.0-experimental.1',
   scope: 'experimental-playtest',
   amendments: [
     {
@@ -21,7 +21,7 @@ export const PLAYTEST_RULESET = {
     {
       id: 'ranger-monk-enhanced-movement-once-per-activation',
       description:
-        'Ranger is Passive, DC 13; Stride enhances only Dash. Monk Vault retains one Move-or-Dash use per own activation and Inspire exception.',
+        'Ranger is Passive, DC 13; Stride enhances only Dash. Monk Vault retains one Move-or-Dash use per own activation and the Bard Inspire/Encore exception.',
     },
     {
       id: 'sorcerer-teleport-consumes-ordinary-move',
@@ -29,14 +29,28 @@ export const PLAYTEST_RULESET = {
         'Sorcerer cannot Teleport after ordinary Move; choosing Teleport first consumes that Move even on an ordinary failed check. Natural 1 rolls back normally, and natural-20 bonus movement remains separate.',
     },
     {
-      id: 'dash-checks-and-restore',
+      id: 'hero-ability-alternatives',
       description:
-        'Dash uses the Hero’s fixed DC (passive default DC 10; Ranger DC 13). Restore is mandatory when eligible; a successful Hero Action check makes it optional.',
+        'Bard may Inspire a ready Hero or Encore an exhausted Hero, both for one normal movement without changing the target’s status. Rogue Deceive may Conceal a top card or Pilfer it onto another stack. Merchant chooses Trade or Bargain on each claim; Bargain reveals up to two, scores one, and discards the other.',
     },
     {
-      id: 'barrier-range',
+      id: 'sorcerer-teleport-dc-14',
+      description: 'Teleport uses DC 14; Sorcerer Dash remains DC 12.',
+    },
+    {
+      id: 'dash-checks-and-restore',
       description:
-        'Sentinel may Protect any clear segment; Druid places only beside an existing barrier and may remove any barrier.',
+        'Dash uses the Hero’s Dash DC (defaulting to its Action DC or DC 10; Ranger DC 13 and Sorcerer DC 12). Restore is mandatory when eligible; a successful Hero Action check makes it optional.',
+    },
+    {
+      id: 'sentinel-ward',
+      description:
+        'Sentinel Wards an empty or occupied intersection one normal move away; Heroes there cannot be targeted by other Hero Actions until the creator’s next activation. A copied Ward belongs to the Shapeshifter.',
+    },
+    {
+      id: 'paladin-restraint-movement',
+      description:
+        'Ready Paladin Restrain blocks adjacent Heroes from Dash and Short Rest, limits their normal movement to one segment, and applies −2 to Hero Action checks.',
     },
     {
       id: 'short-rest-reservation',

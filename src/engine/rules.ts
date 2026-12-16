@@ -57,6 +57,7 @@ export function movementDestinationsFrom(
   from: Pos,
   allowStride = false,
 ): Pos[] {
+  if (restrainedByPaladin(state, characterId)) return ordinaryMovementDestinationsFrom(state, from);
   const enhancedAvailable = !state.characters[characterId]?.enhancedMovementUsed;
   if (hasPassive(state, characterId, 'vault') && enhancedAvailable) {
     const destinations = new Set<Pos>();
@@ -114,7 +115,8 @@ export function dashDestinations(state: GameState, characterId: string): Pos[] {
 }
 
 export function dashDifficultyClass(state: GameState, characterId: string): number {
-  return charDef(state, characterId).dc ?? 10;
+  const definition = charDef(state, characterId);
+  return definition.dashDc ?? definition.dc ?? 10;
 }
 
 export function restReservationOwner(state: GameState, characterId: string): number | undefined {
@@ -152,7 +154,17 @@ export function stackWithinMoves(state: GameState, characterId: string, stackPos
 
 export function actionTargets(state: GameState, characterId: string): ActionTarget[] {
   const def = charDef(state, characterId);
-  return def.action ? getAction(def.action).targets(state, characterId) : [];
+  return def.action ? actionTargetsFor(state, characterId, def.action) : [];
+}
+
+export function actionTargetsFor(state: GameState, characterId: string, actionId: string): ActionTarget[] {
+  return getAction(actionId)
+    .targets(state, characterId)
+    .filter((target) => {
+      const targetId = target.characterId;
+      if (typeof targetId !== 'string') return true;
+      return !state.wards.some((ward) => ward.position === state.characters[targetId]?.pos);
+    });
 }
 
 /** Rulebook §Turn Sequence: a ready character counts as playable if it can make a legal movement or Action. */
@@ -203,7 +215,7 @@ export function finishMovement(
     movementKind,
   });
   if (!claimOpportunity || !stack) return;
-  if (hasPassive(draft, characterId, 'trade')) {
+  if (hasPassive(draft, characterId, 'trade') || hasPassive(draft, characterId, 'bargain')) {
     beginMerchantTrade(draft, characterId, to);
     return;
   }
@@ -244,24 +256,12 @@ export function abilityCheckModifier(state: GameState, characterId: string): num
   return restrainedByPaladin(state, characterId) ? -2 : 0;
 }
 
-function removeTemporaryBarrierOf(draft: GameState, creatorId: string): void {
-  draft.barriers = draft.barriers.filter((b) => b.temporary?.creatorId !== creatorId);
-}
-
-/** Remove the board's single temporary barrier, if present. */
-export function removeTemporaryBarrier(draft: GameState): boolean {
-  const before = draft.barriers.length;
-  draft.barriers = draft.barriers.filter((barrier) => !barrier.temporary);
-  return draft.barriers.length !== before;
-}
-
 /** Eliminate a character; starts the full-round window when one character remains (Rulebook §Game End, ruling 20). */
 export function eliminateCharacter(draft: GameState, characterId: string, attackerId: string): void {
   const c = draft.characters[characterId]!;
   c.status = 'eliminated';
   c.pos = null;
   clearRestReservation(draft, characterId);
-  removeTemporaryBarrierOf(draft, characterId);
   log(draft, 'eliminate', `${charName(draft, characterId)} is eliminated`, { characterId, attackerId });
   if (inPlay(draft).length === 1 && !draft.endWindow) {
     draft.endWindow = { turnsRemaining: draft.players.length, started: false };
@@ -284,7 +284,6 @@ export function returnCharacter(
   clearRestReservation(draft, characterId);
   c.enhancedMovementUsed = false;
   if (excludeFromRestore) draft.restoreExclusions = [...new Set([...draft.restoreExclusions, characterId])];
-  removeTemporaryBarrierOf(draft, characterId);
   log(draft, 'return', `${charName(draft, characterId)} returns ${status} at ${to}`, {
     characterId,
     to,
@@ -317,6 +316,7 @@ export function takeSnapshot(state: GameState): Snapshot {
     characters: state.characters,
     stacks: state.stacks,
     barriers: state.barriers,
+    wards: state.wards,
     players: state.players,
     discard: state.discard,
     restoreExclusions: state.restoreExclusions,
@@ -331,6 +331,7 @@ export function restoreSnapshot(draft: GameState, snap: Snapshot): void {
   draft.characters = s.characters;
   draft.stacks = s.stacks;
   draft.barriers = s.barriers;
+  draft.wards = s.wards;
   draft.players = s.players;
   draft.discard = s.discard;
   draft.restoreExclusions = s.restoreExclusions;

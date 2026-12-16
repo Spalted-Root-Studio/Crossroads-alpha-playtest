@@ -37,7 +37,9 @@ const COMMAND_TYPES = new Set([
   'noAction',
   'action',
   'merchantReveal',
+  'merchantBargainStart',
   'merchantTrade',
+  'merchantBargain',
   'bonusMove',
   'endActivation',
   'restore',
@@ -187,6 +189,7 @@ function isCharacterDef(value: unknown): boolean {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') return false;
   if (value.action !== undefined && typeof value.action !== 'string') return false;
   if (value.dc !== undefined && typeof value.dc !== 'number') return false;
+  if (value.dashDc !== undefined && typeof value.dashDc !== 'number') return false;
   return value.passives === undefined || (Array.isArray(value.passives) && value.passives.every((item) => typeof item === 'string'));
 }
 

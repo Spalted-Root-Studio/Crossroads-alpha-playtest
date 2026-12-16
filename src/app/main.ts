@@ -310,6 +310,8 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
   const targetId = typeof copiedTarget.characterId === 'string' ? copiedTarget.characterId : null;
   const destination = typeof copiedTarget.to === 'number' ? coordinateLabel(copiedTarget.to) : null;
   const stack = typeof copiedTarget.stackPos === 'number' ? coordinateLabel(copiedTarget.stackPos) : null;
+  const sourceStack = typeof copiedTarget.fromStackPos === 'number' ? coordinateLabel(copiedTarget.fromStackPos) : null;
+  const destinationStack = typeof copiedTarget.toStackPos === 'number' ? coordinateLabel(copiedTarget.toStackPos) : null;
   const segment = typeof copiedTarget.seg === 'string' ? segmentLabel(copiedTarget.seg) : null;
 
   switch (actionId) {
@@ -318,15 +320,17 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
     case 'reshape':
       return `${target.operation === 'place' ? 'Place' : 'Remove'} barrier ${segment ?? ''}`.trim();
     case 'inspire':
-      return `Inspire ${characterName(state, targetId ?? 'character')} to ${destination ?? ''}`.trim();
+      return `${state.characters[targetId ?? '']?.status === 'exhausted' ? 'Encore' : 'Inspire'} ${characterName(state, targetId ?? 'character')} to ${destination ?? ''}`.trim();
     case 'revive':
       return `Revive ${characterName(state, targetId ?? 'character')} at ${destination ?? ''}`.trim();
     case 'deceive':
-      return `Deceive stack at ${stack ?? ''}`.trim();
+      return copiedTarget.operation === 'pilfer'
+        ? `Pilfer top card from ${sourceStack ?? 'stack'} to ${destinationStack ?? 'stack'}`
+        : `Conceal top card at ${stack ?? ''}`.trim();
     case 'teleport':
       return `Teleport: swap with ${characterName(state, targetId ?? 'character')} only`;
-    case 'protect':
-      return `Protect: temporary barrier ${segment ?? ''}`.trim();
+    case 'ward':
+      return `Ward position ${destination ?? ''}`.trim();
     case 'kill':
       return `Kill: ${characterName(state, targetId ?? 'character')}`;
     case 'destroy':
@@ -336,10 +340,16 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
     case 'shift': {
       const sourceId = typeof target.copyCharacterId === 'string' ? target.copyCharacterId : 'character';
       const sourceAction = state.config.characters.find((character) => character.id === sourceId)?.action;
-      const copiedName = sourceAction ? actionDisplayName(sourceAction) : 'Action';
+      const copiedName =
+        sourceAction === 'inspire' && state.characters[targetId ?? '']?.status === 'exhausted'
+          ? 'Encore'
+          : sourceAction
+            ? actionDisplayName(sourceAction)
+            : 'Action';
       let detail = '';
       if (targetId) detail = destination ? `${characterName(state, targetId)} to ${destination}` : characterName(state, targetId);
       else if (destination) detail = `to ${destination}`;
+      else if (sourceStack && destinationStack) detail = `pilfer from ${sourceStack} to ${destinationStack}`;
       else if (stack) detail = `at ${stack}`;
       else if (segment) detail = `barrier ${segment}`;
       return `Shift: copy ${characterName(state, sourceId)}’s ${copiedName}${detail ? ` — ${detail}` : ''}`;
@@ -379,6 +389,8 @@ function commandLabel(state: GameState, command: Command): string {
       return actionCommandLabel(state, command);
     case 'merchantReveal':
       return `Reveal top ${command.count} ${command.count === 1 ? 'card' : 'cards'}`;
+    case 'merchantBargainStart':
+      return 'Choose Bargain (reveal up to two cards)';
     case 'merchantTrade': {
       const cards = state.pendingTrade?.step === 'select' ? state.pendingTrade.cards : [];
       const kept = cards[command.keepIndex];
@@ -387,6 +399,14 @@ function commandLabel(state: GameState, command: Command): string {
       const keptView = cardView(kept);
       const order = returned.length ? `; return ${returned.map((card) => cardView(card).label).join(', ')} top-to-bottom` : '';
       return `Keep ${keptView.label} (${keptView.points} points)${order}`;
+    }
+    case 'merchantBargain': {
+      const cards = state.pendingTrade?.step === 'select' ? state.pendingTrade.cards : [];
+      const kept = cards[command.keepIndex];
+      if (!kept) return 'Complete Merchant Bargain';
+      const keptView = cardView(kept);
+      const discarded = cards.filter((_, index) => index !== command.keepIndex).map((card) => cardView(card).label);
+      return `Score ${keptView.label} (${keptView.points} points)${discarded.length ? `; discard ${discarded.join(', ')}` : ''}`;
     }
     case 'bonusMove':
       return command.to === null ? 'Decline bonus move' : `Bonus move to ${coordinateLabel(command.to)}`;
@@ -644,11 +664,10 @@ function renderBoard(state: GameState): string {
     return `<line class="board-edge" data-seg="${escapeHtml(segment)}" x1="${50 + ax * 100}" y1="${50 + ay * 100}" x2="${50 + bx * 100}" y2="${50 + by * 100}" />`;
   }).join('');
   const barrierLines = [...barriersBySegment.entries()]
-    .map(([segment, barrier]) => {
+    .map(([segment]) => {
       const [x1, y1] = segmentPoint(segment, 1 / 6);
       const [x2, y2] = segmentPoint(segment, 5 / 6);
-      const kind = barrier.temporary ? 'temporary' : 'permanent';
-      return `<line class="barrier-line ${kind}" data-seg="${escapeHtml(segment)}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" aria-label="${kind} barrier ${escapeHtml(segmentLabel(segment))}" />`;
+      return `<line class="barrier-line" data-seg="${escapeHtml(segment)}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" aria-label="barrier ${escapeHtml(segmentLabel(segment))}" />`;
     })
     .join('');
   const segmentTargets = [...boardSegmentsForRender.entries()]
@@ -664,6 +683,22 @@ function renderBoard(state: GameState): string {
         <circle class="segment-hit-area" cx="${hitX2}" cy="${hitY2}" r="16" />
       </g>`;
     })
+    .join('');
+  const wardMarkers = [...new Set(state.wards.map((ward) => ward.position))]
+    .map((position) => {
+        const x = 50 + (position % 9) * 100;
+        const y = 50 + Math.floor(position / 9) * 100;
+        const creators = state.wards
+          .filter((ward) => ward.position === position)
+          .map((ward) => characterName(state, ward.creatorId));
+        const label = `Ward at ${coordinateLabel(position)}, created by ${creators.join(' and ')}`;
+        return `<g class="ward-marker" role="img" aria-label="${escapeHtml(label)}">
+          <title>${escapeHtml(label)}</title>
+          <circle class="ward-ring" cx="${x}" cy="${y}" r="29" />
+          <circle class="ward-badge" cx="${x - 21}" cy="${y - 21}" r="9" />
+          <text class="ward-mark" x="${x - 21}" y="${y - 18}">W</text>
+        </g>`;
+      })
     .join('');
 
   const coordinateLabels = Array.from({ length: 9 }, (_, i) => {
@@ -763,6 +798,7 @@ function renderBoard(state: GameState): string {
     <g class="barrier-layer">${barrierLines}</g>
     <g class="stack-layer">${stackMarkers}</g>
     <g class="character-layer">${characterMarkers}</g>
+    <g class="ward-layer">${wardMarkers}</g>
     <g class="node-layer">${nodes}</g>
     <g class="segment-target-layer">${segmentTargets}</g>
   </svg>`;
@@ -805,11 +841,20 @@ function promptFor(state: GameState): { title: string; detail: string } {
     }
     case 'trade': {
       const merchantId = state.pendingTrade?.merchantId ?? 'merchant';
+      const merchantPassives = state.config.characters.find((character) => character.id === merchantId)?.passives ?? [];
+      const hasTrade = merchantPassives.includes('trade');
+      const hasBargain = merchantPassives.includes('bargain');
       const detail =
         state.pendingTrade?.step === 'select'
-          ? 'Choose the card to keep and the top-to-bottom order for returned cards.'
-          : 'Choose how many top cards to reveal for Merchant Trade.';
-      return { title: `${playerLabel(state, state.currentPlayer)}: Merchant Trade`, detail };
+          ? state.pendingTrade.mode === 'bargain'
+            ? 'Choose one revealed card to score; discard the other.'
+            : 'Choose one card to score and the top-to-bottom order for the returned cards.'
+          : hasTrade && hasBargain
+            ? 'Choose Trade by revealing up to three cards, or Bargain by revealing up to two and discarding the unchosen card.'
+            : hasBargain
+              ? 'Choose Bargain to reveal up to two cards and discard the unchosen card.'
+              : 'Choose how many top cards to reveal for Trade.';
+      return { title: `${playerLabel(state, state.currentPlayer)}: ${characterName(state, merchantId)} claim`, detail };
     }
     case 'restore':
       return {
@@ -1060,7 +1105,7 @@ function renderActivationControls(state: GameState, commands: Command[]): string
   const dashGroup = dashCommands.length || dashForfeit
     ? `<section class="choice-group">
         <h4>Dash</h4>
-        ${dashCommands.length ? `<p>Choose a destination before rolling against DC ${activeCharacter?.dc ?? 10}${activeCharacter?.passives?.includes('stride') ? '; Stride can enhance only Dash' : ''}. A failed Dash does not move.</p>` : ''}
+        ${dashCommands.length ? `<p>Choose a destination before rolling against DC ${dashDifficultyClass(state, activeCharacterId)}${activeCharacter?.passives?.includes('stride') ? '; Stride can enhance only Dash' : ''}. A failed Dash does not move.</p>` : ''}
         ${dashForfeit ? commandButton(dashForfeit, commandLabel(state, dashForfeit)) : ''}
         ${renderCommandDetails(state, dashCommands, 'List legal Dash destinations')}
       </section>`
@@ -1097,21 +1142,34 @@ function renderTradeControls(state: GameState, commands: Command[]): string {
   const revealCommands = commands.filter(
     (command): command is Extract<Command, { type: 'merchantReveal' }> => command.type === 'merchantReveal',
   );
-  if (revealCommands.length) {
+  const bargainCommand = commands.find((command) => command.type === 'merchantBargainStart');
+  if (revealCommands.length || bargainCommand) {
+    const bothOptions = revealCommands.length > 0 && bargainCommand !== undefined;
     return `<section class="choice-group">
-      <h4>Reveal cards</h4>
+      <h4>${bothOptions ? 'Choose Trade or Bargain' : bargainCommand ? 'Choose Bargain' : 'Trade'}</h4>
+      <p>${bothOptions
+        ? 'Trade reveals up to three cards and returns the unchosen cards. Bargain reveals up to two and discards the unchosen card.'
+        : bargainCommand
+          ? 'Bargain reveals up to two cards and discards the unchosen card.'
+          : 'Choose how many top cards to reveal; return unchosen cards in any order.'}</p>
       <div class="command-list">${revealCommands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
+      ${bargainCommand ? `<div class="command-list">${commandButton(bargainCommand, commandLabel(state, bargainCommand))}</div>` : ''}
     </section>`;
   }
   const tradeCommands = commands.filter(
     (command): command is Extract<Command, { type: 'merchantTrade' }> => command.type === 'merchantTrade',
   );
+  const bargainCommands = commands.filter(
+    (command): command is Extract<Command, { type: 'merchantBargain' }> => command.type === 'merchantBargain',
+  );
   const revealed = state.pendingTrade?.step === 'select' ? state.pendingTrade.cards : [];
+  const isBargain = state.pendingTrade?.step === 'select' && state.pendingTrade.mode === 'bargain';
+  const choices = isBargain ? bargainCommands : tradeCommands;
   return `<section class="choice-group">
     <h4>Revealed cards</h4>
     <ul class="revealed-cards">${revealed.map((card) => `<li>${renderCardFace(card)}</li>`).join('')}</ul>
-    <p>Choose one to keep. Returned cards are ordered from top to bottom.</p>
-    <div class="command-list">${tradeCommands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
+    <p>${isBargain ? 'Choose one to score; the other card is discarded.' : 'Choose one to keep. Returned cards are ordered from top to bottom.'}</p>
+    <div class="command-list">${choices.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
   </section>`;
 }
 
@@ -1324,8 +1382,6 @@ function renderDiceTray(state: GameState): string {
 }
 
 function renderStacksAndBarriers(state: GameState): string {
-  const temporary = state.barriers.filter((barrier) => barrier.temporary).length;
-  const permanent = state.barriers.length - temporary;
   return `<section class="card pieces-card" aria-labelledby="pieces-title">
     <h3 id="pieces-title">Stacks &amp; barriers</h3>
     <ul class="stack-status-list">${state.stacks
@@ -1335,11 +1391,17 @@ function renderStacksAndBarriers(state: GameState): string {
         return `<li><strong>${escapeHtml(STACK_NAMES[index] ?? `Stack ${index + 1}`)}</strong><span>${coordinateLabel(stack.pos)} · ${stack.cards.length} ${stack.cards.length === 1 ? 'card' : 'cards'}${view ? ` · top <span class="card-${view.color}">${view.label}</span> (${view.points} pt)` : ''}</span></li>`;
       })
       .join('')}</ul>
-    <p class="barrier-summary">${permanent} / 20 permanent · ${temporary} / 1 temporary (not counted toward the cap) · setup roll ${state.barrierCap}</p>
+    <p class="barrier-summary">${state.barriers.length} / 20 barriers · setup roll ${state.barrierCap}</p>
+    <p class="ward-summary">${state.wards.length
+      ? state.wards
+          .map((ward) => `${coordinateLabel(ward.position)} until ${characterName(state, ward.creatorId)} next activates`)
+          .join(' · ')
+      : 'No active Ward'}</p>
     <div class="legend" aria-label="Board legend">
       <span><i class="legend-dot legal"></i>Legal destination</span>
       <span><i class="legend-dot target"></i>Legal Action target</span>
       <span><i class="legend-barrier"></i>Barrier</span>
+      <span><i class="legend-ward"></i>Ward</span>
     </div>
   </section>`;
 }
@@ -1455,7 +1517,7 @@ function renderResult(state: GameState, idPrefix = ''): string {
         <tbody>${matrixRows}</tbody>
       </table></div>
     </details>
-    <p class="game-report-note">Estimated time is completed turns × 30 seconds; it is not measured. Activation preference uses selected appearances as eligible at game start. Claim conversion is scored Claim/Trade events per activation. Activity counts Action ability attempts per activation, excluding Dash, Short Rest, and no-Action choices. Movement steps count each completed movement event once, not each board segment. Normal Move forfeits count completed activations without a normal Move command; Dashes taken count attempts, including failed checks but excluding forfeits. Restorations received count Restore-stage events; Revive/Undeath returns are attributed to the acting Hero. Card-stack interactions count Deceive, Destroy, and Merchant Trade reveals once per action; claims are excluded. Barrier interactions count Reshape, Protect, and temporary-barrier replacements. Ability-check ratios include Action and Dash checks; natural 20 succeeds and natural 1 fails. Interactivity counts direct character-target Action checks and attributed eliminations. The observed elimination-target rate describes past outcomes, not prediction. Scoring impact is credited points ÷ activations; these heuristics are not objective character strength.</p>
+    <p class="game-report-note">Estimated time is completed turns × 30 seconds; it is not measured. Activation preference uses selected appearances as eligible at game start. Claim conversion is scored Claim/Trade events per activation. Activity counts Action ability attempts per activation, excluding Dash, Short Rest, and no-Action choices. Movement steps count each completed movement event once, not each board segment. Normal Move forfeits count completed activations without a normal Move command; Dashes taken count attempts, including failed checks but excluding forfeits. Restorations received count Restore-stage events; Revive/Undeath returns are attributed to the acting Hero. Card-stack interactions count Deceive, Destroy, and Merchant Trade/Bargain reveals once per action; claims are excluded. Barrier interactions count Reshape placements and removals. Ability-check ratios include Action and Dash checks; natural 20 succeeds and natural 1 fails. Interactivity counts direct character-target Action checks and attributed eliminations. The observed elimination-target rate describes past outcomes, not prediction. Scoring impact is credited points ÷ activations; these heuristics are not objective character strength.</p>
   </section>`;
 }
 

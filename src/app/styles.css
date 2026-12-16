@@ -841,13 +841,32 @@ select:focus-visible,
   pointer-events: none;
 }
 
-.barrier-line.permanent {
+.barrier-line {
   stroke: #9b4134;
 }
 
-.barrier-line.temporary {
-  stroke: #a26d22;
-  stroke-dasharray: 8 5;
+.ward-layer {
+  pointer-events: none;
+}
+
+.ward-ring {
+  fill: none;
+  stroke: #8b5c18;
+  stroke-width: 6;
+  stroke-dasharray: 10 5;
+}
+
+.ward-badge {
+  fill: #8b5c18;
+  stroke: #fff8e4;
+  stroke-width: 2;
+}
+
+.ward-mark {
+  fill: #fff8e4;
+  font-size: 12px;
+  font-weight: 800;
+  text-anchor: middle;
 }
 
 .segment-target {
@@ -1435,6 +1454,12 @@ select:focus-visible,
   font-size: 0.75rem;
 }
 
+.ward-summary {
+  margin: 0.55rem 0;
+  color: #704b16;
+  font-size: 0.75rem;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -1465,6 +1490,13 @@ select:focus-visible,
 .legend-barrier {
   width: 1.05rem;
   border-top: 4px solid #9b4134;
+}
+
+.legend-ward {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px dashed #8b5c18;
+  border-radius: 50%;
 }
 
 .result-card {

@@ -906,7 +906,7 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
     'Mobility counts completed movement events (one per token per finishMovement call, not per board segment); restorations count only Restore-stage events, not Revive/Undeath returns.',
   );
   lines.push(
-    'Card-stack interactions count Deceive, Destroy, and Merchant Trade reveals once per action; claims are excluded. Barrier interactions count Reshape, Protect, and temporary-barrier replacements. Ability-check ratios include Action and Dash checks, with natural 20 as success and natural 1 as failure.',
+    'Card-stack interactions count Deceive, Destroy, and Merchant Trade/Bargain reveals once per action; claims are excluded. Barrier interactions count Reshape placements and removals. Ability-check ratios include Action and Dash checks, with natural 20 as success and natural 1 as failure.',
   );
   lines.push(
     'Activation preference counts activations per selected appearance (each selected Hero is eligible at game start). Claim conversion counts scored Claim/Trade events per activation. Activity counts Action ability attempts per activation; Dash checks, Short Rest and no-Action choices are excluded. Movement steps count each completed movement event once, not each board segment.',
