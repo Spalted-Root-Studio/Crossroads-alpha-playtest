@@ -68,6 +68,7 @@ button:disabled {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
+[tabindex='-1']:focus,
 .board-node:focus-visible,
 .character-token:focus-visible,
 .segment-target:focus-visible {

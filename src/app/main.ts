@@ -87,6 +87,19 @@ type BoardSelection =
 const STORAGE_KEY = 'crossroads.hot-seat.replay.v1';
 const DISPLAY_PREFERENCES_KEY = 'crossroads.display-preferences.v1';
 const BOARD_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"], #board-instruction';
+const FOCUS_IDENTITY_ATTRIBUTES = [
+  'data-command-index',
+  'data-ui-action',
+  'data-board-pos',
+  'data-board-seg',
+  'data-inspect-character',
+  'data-history-cursor',
+  'data-learning-action',
+  'data-board-mode',
+  'data-placement-character',
+  'data-copy-character',
+  'data-action-character',
+] as const;
 const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = { textSize: 'standard', reducedMotion: false };
 const STACK_NAMES = ['Crown', 'Dragon', 'Tree'];
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
@@ -109,6 +122,14 @@ const CHARACTER_ABBREVIATIONS: Record<string, string> = {
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('The application root is missing.');
+const gameAnnouncement = document.createElement('div');
+gameAnnouncement.id = 'game-announcements';
+gameAnnouncement.className = 'm8-visually-hidden';
+gameAnnouncement.setAttribute('role', 'status');
+gameAnnouncement.setAttribute('aria-label', 'Game state and latest update');
+gameAnnouncement.setAttribute('aria-live', 'polite');
+gameAnnouncement.setAttribute('aria-atomic', 'true');
+document.body.append(gameAnnouncement);
 
 let session: GameSession | null = null;
 let commandIds = new Map<number, Command>();
@@ -127,6 +148,7 @@ let autoplayBots = false;
 let botSpeedMs = 400;
 let botTimer: number | null = null;
 let activeLearningPanel: LearningPanelName | null = null;
+let lastAnnouncedGameState = '';
 let displayPreferences: DisplayPreferences = { ...DEFAULT_DISPLAY_PREFERENCES };
 let profileWorker: Worker | null = null;
 let balanceProfileRun: BalanceProfileRunState = {
@@ -735,7 +757,7 @@ function renderBoard(state: GameState): string {
     </defs>
     <title>Crossroads game board. Coordinates run from A1 to I9.</title>
     <rect class="board-background" x="20" y="20" width="860" height="860" rx="18" />
-    ${coordinateLabels}
+    <g class="coordinate-label-layer" aria-hidden="true">${coordinateLabels}</g>
     <g class="edge-layer">${gridLines}</g>
     <g class="node-dot-layer" aria-hidden="true">${nodeDots}</g>
     <g class="barrier-layer">${barrierLines}</g>
@@ -1495,7 +1517,7 @@ function renderGame(): string {
           ${modeControls}
         </div>
         <div class="board-viewport">${board}</div>
-        <p class="board-help" id="board-instruction" tabindex="-1" aria-live="polite">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
+        <p class="board-help" id="board-instruction" tabindex="-1">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
       </section>
     </section>
     <aside class="roster-column" aria-label="Shared character roster">
@@ -1974,20 +1996,29 @@ function loadSession(nextSession: GameSession): void {
 }
 
 function render(options: { focus?: string } = {}): void {
+  const previousFocus = !options.focus && document.activeElement instanceof Element && app!.contains(document.activeElement)
+    ? {
+        id: document.activeElement.id,
+        identity: FOCUS_IDENTITY_ATTRIBUTES.flatMap((attribute) => {
+          const value = document.activeElement?.getAttribute(attribute);
+          return value === null || value === undefined ? [] : [{ attribute, value }];
+        })[0],
+      }
+    : null;
   commandIds = new Map();
   nextCommandId = 0;
   commandsForRender = [];
   boardPositionsForRender = new Map();
   boardSegmentsForRender = new Map();
-  const toolbar = `<div class="toolbar" role="toolbar" aria-label="Game, learning, history, and save controls">
-    <button id="toolbar-tutorial" type="button" class="toolbar-button" data-learning-action="tutorial" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'tutorial'}">Tutorial</button>
-    <button id="toolbar-rules" type="button" class="toolbar-button" data-learning-action="rules" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'rules'}">Rules</button>
-    <button id="toolbar-stats" type="button" class="toolbar-button" data-learning-action="stats" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'stats'}">Stats</button>
-    <button id="toolbar-replay" type="button" class="toolbar-button" data-learning-action="replay" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'replay'}">Replay</button>
-    <button id="toolbar-history" type="button" class="toolbar-button" data-learning-action="history" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'history'}">History</button>
-    <button id="toolbar-settings" type="button" class="toolbar-button" data-learning-action="settings" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'settings'}">Settings</button>
-    <button id="toolbar-balance" type="button" class="toolbar-button" data-learning-action="balance" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'balance'}">Balance profiles</button>
-    <button id="toolbar-baseline-regression" type="button" class="toolbar-button" data-learning-action="baseline-regression" aria-controls="learning-panel" aria-expanded="${activeLearningPanel === 'baseline-regression'}">Baseline regression</button>
+  const toolbar = `<div class="toolbar" role="group" aria-label="Game, learning, history, and save controls">
+    <button id="toolbar-tutorial" type="button" class="toolbar-button" data-learning-action="tutorial" aria-expanded="${activeLearningPanel === 'tutorial'}">Tutorial</button>
+    <button id="toolbar-rules" type="button" class="toolbar-button" data-learning-action="rules" aria-expanded="${activeLearningPanel === 'rules'}">Rules</button>
+    <button id="toolbar-stats" type="button" class="toolbar-button" data-learning-action="stats" aria-expanded="${activeLearningPanel === 'stats'}">Stats</button>
+    <button id="toolbar-replay" type="button" class="toolbar-button" data-learning-action="replay" aria-expanded="${activeLearningPanel === 'replay'}">Replay</button>
+    <button id="toolbar-history" type="button" class="toolbar-button" data-learning-action="history" aria-expanded="${activeLearningPanel === 'history'}">History</button>
+    <button id="toolbar-settings" type="button" class="toolbar-button" data-learning-action="settings" aria-expanded="${activeLearningPanel === 'settings'}">Settings</button>
+    <button id="toolbar-balance" type="button" class="toolbar-button" data-learning-action="balance" aria-expanded="${activeLearningPanel === 'balance'}">Balance profiles</button>
+    <button id="toolbar-baseline-regression" type="button" class="toolbar-button" data-learning-action="baseline-regression" aria-expanded="${activeLearningPanel === 'baseline-regression'}">Baseline regression</button>
     <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
     <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
     <button type="button" class="toolbar-button" data-ui-action="save" ${!session ? 'disabled' : ''}>Save in browser</button>
@@ -2017,7 +2048,53 @@ function render(options: { focus?: string } = {}): void {
     ${session ? renderGame() : renderSetup()}
     <footer class="app-footer">Engine ${escapeHtml(ENGINE_VERSION)} · Digital ruleset ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} · Rulebook ${escapeHtml(RULEBOOK.commit.slice(0, 7))} · All legal choices are engine-generated</footer>
   </div>`;
-  if (options.focus) app!.querySelector<HTMLElement>(options.focus)?.focus();
+  announceGameState();
+  if (options.focus) {
+    app!.querySelector<HTMLElement>(options.focus)?.focus();
+  } else if (previousFocus) {
+    const target = previousFocus.id
+      ? document.getElementById(previousFocus.id)
+      : previousFocus.identity
+        ? [...app!.querySelectorAll<Element>(`[${previousFocus.identity.attribute}]`)].find(
+            (element) => element.getAttribute(previousFocus.identity!.attribute) === previousFocus.identity!.value,
+          )
+        : null;
+    if (target instanceof HTMLElement || target instanceof SVGElement) {
+      if (!(target instanceof HTMLButtonElement && target.disabled)) target.focus();
+    }
+  }
+}
+
+function announceGameState(): void {
+  if (!session) {
+    lastAnnouncedGameState = '';
+    gameAnnouncement.textContent = '';
+    return;
+  }
+  const state = session.state;
+  const prompt = promptFor(state);
+  const latestEvent = state.log.at(-1)?.text;
+  const commandCount = legalCommands(state).length;
+  const selectionAnnouncement =
+    state.phase === 'placeCharacters' && selectedPlacementCharacterId
+      ? `Selected ${characterName(state, selectedPlacementCharacterId)} for placement.`
+      : selectedActionCharacterId
+        ? `Selected ${characterName(state, selectedActionCharacterId)} as the Action target.`
+        : selectedCopyCharacterId
+          ? `Selected ${characterName(state, selectedCopyCharacterId)} to copy.`
+          : '';
+  const parts = [
+    prompt.title,
+    prompt.detail,
+    selectionAnnouncement,
+    commandCount > 0 ? `${commandCount} legal choices available.` : '',
+    latestEvent ? `Latest event: ${latestEvent}` : '',
+  ].filter(Boolean);
+  const announcement = parts.join(' ');
+  const signature = `${session.config.seed}:${session.cursor}:${state.phase}:${decisionPlayerIndex(state)}:${state.activation?.characterId ?? ''}:${selectedBoardMode}:${selectedPlacementCharacterId}:${selectedActionCharacterId ?? ''}:${selectedCopyCharacterId ?? ''}:${announcement}`;
+  if (signature === lastAnnouncedGameState) return;
+  lastAnnouncedGameState = signature;
+  gameAnnouncement.textContent = announcement;
 }
 
 function setFeedback(kind: 'status' | 'error', text: string): void {
