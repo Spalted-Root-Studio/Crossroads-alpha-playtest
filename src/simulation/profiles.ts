@@ -81,6 +81,10 @@ export const BALANCE_VALIDATION_PROFILES: readonly BalanceValidationProfile[] = 
       characterCount: 6,
       stackSize: 5,
       barrierCount: 0,
+      strategicMonteCarlo: {
+        maxRolloutCommands: 500,
+        maxRolloutTurns: 100,
+      },
     },
   ),
   profile('core-2p-6-stack10-fixed0', 'Ten-card stacks', 'Compare ten-card stacks with the baseline five-card stacks.', {

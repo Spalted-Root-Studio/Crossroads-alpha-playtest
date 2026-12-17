@@ -8,6 +8,7 @@ import {
   type Card,
   type EndReason,
   type GameState,
+  type StrategicMonteCarloDecisionSource,
   type StrategicMonteCarloDecisionDiagnostics,
 } from '../engine';
 
@@ -141,6 +142,8 @@ export interface StrategicMonteCarloReportDiagnostics {
   selectedCandidateRanks: Array<{ value: number; count: number }>;
   planAheadAgreements: number;
   planAheadDisagreements: number;
+  decisionSources: Record<StrategicMonteCarloDecisionSource | 'unclassified', number>;
+  fallbackRate: number | null;
   candidateSources: StrategicMonteCarloDecisionDiagnostics['candidateSources'];
 }
 
@@ -674,6 +677,18 @@ function strategicMonteCarloDiagnostics(state: GameState): StrategicMonteCarloRe
   const observedLosses = sum(({ observedLosses: count }) => count);
   const observedDraws = sum(({ observedDraws: count }) => count);
   const observedCount = observedWins + observedLosses + observedDraws;
+  const decisionSources: StrategicMonteCarloReportDiagnostics['decisionSources'] = {
+    monteCarlo: 0,
+    tacticalSearch: 0,
+    forcedAction: 0,
+    fallback: 0,
+    seededSetup: 0,
+    unclassified: 0,
+  };
+  for (const decision of decisions) {
+    decisionSources[decision.decisionSource ?? 'unclassified']++;
+  }
+  const monteCarloOrFallback = decisionSources.monteCarlo + decisionSources.fallback;
   return {
     decisions: decisions.length,
     candidatesConsidered: sum(({ candidatesConsidered }) => candidatesConsidered),
@@ -702,8 +717,19 @@ function strategicMonteCarloDiagnostics(state: GameState): StrategicMonteCarloRe
     selectedCandidateRanks: [...rankCounts.entries()]
       .sort(([left], [right]) => left - right)
       .map(([value, count]) => ({ value, count })),
-    planAheadAgreements: decisions.filter(({ planAheadCommandMatched }) => planAheadCommandMatched).length,
-    planAheadDisagreements: decisions.filter(({ planAheadCommandMatched }) => !planAheadCommandMatched).length,
+    planAheadAgreements: decisions.filter(
+      ({ decisionSource, planAheadCommandMatched }) =>
+        (decisionSource === undefined || decisionSource === 'monteCarlo') && planAheadCommandMatched,
+    ).length,
+    planAheadDisagreements: decisions.filter(
+      ({ decisionSource, planAheadCommandMatched }) =>
+        (decisionSource === undefined || decisionSource === 'monteCarlo') && !planAheadCommandMatched,
+    ).length,
+    decisionSources,
+    fallbackRate:
+      monteCarloOrFallback === 0
+        ? null
+        : decisionSources.fallback / monteCarloOrFallback,
     candidateSources: {
       tactical: sum(({ candidateSources }) => candidateSources.tactical),
       immediateScore: sum(({ candidateSources }) => candidateSources.immediateScore),

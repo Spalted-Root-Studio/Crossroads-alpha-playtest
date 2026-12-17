@@ -17,6 +17,8 @@ import {
 import {
   chooseBotCommand,
   resolveStrategicMonteCarloConfig,
+  type StrategicMonteCarloDecisionProfile,
+  type StrategicMonteCarloProfileSink,
   type StrategicMonteCarloConfigOverrides,
 } from '../ai/bots';
 import {
@@ -149,7 +151,7 @@ export interface GameActionCountSummary {
 
 export interface SimulationBatchReport {
   format: 'crossroads-offline-simulation';
-  schemaVersion: 5;
+  schemaVersion: 6;
   engineVersion: string;
   rulebookCommit: string;
   playtestRuleset: typeof PLAYTEST_RULESET;
@@ -277,6 +279,7 @@ function runGame(
   config: GameConfig,
   options: SimulationOptions,
   gameNumber: number,
+  profileSink?: StrategicMonteCarloProfileSink,
 ): GameReport {
   let state = createGame(config);
   let commandCount = 0;
@@ -305,7 +308,7 @@ function runGame(
     if (seat.controller !== 'bot') {
       throw new Error(`Simulation seat ${player + 1} is not controlled by a bot.`);
     }
-    const choice = chooseBotCommand(state, seat.strategy, options.strategicMonteCarlo);
+    const choice = chooseBotCommand(state, seat.strategy, options.strategicMonteCarlo, profileSink);
     const result = applyBotDecision(state, {
       type: 'botDecision',
       strategy: seat.strategy,
@@ -391,6 +394,15 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
   const completedLosses = monteCarloSum(({ completedLosses: count }) => count);
   const completedDraws = monteCarloSum(({ completedDraws: count }) => count);
   const observedRollouts = completedWins + completedLosses + completedDraws;
+  const decisionSources: StrategicMonteCarloReportDiagnostics['decisionSources'] = {
+    monteCarlo: monteCarloSum(({ decisionSources }) => decisionSources.monteCarlo),
+    tacticalSearch: monteCarloSum(({ decisionSources }) => decisionSources.tacticalSearch),
+    forcedAction: monteCarloSum(({ decisionSources }) => decisionSources.forcedAction),
+    fallback: monteCarloSum(({ decisionSources }) => decisionSources.fallback),
+    seededSetup: monteCarloSum(({ decisionSources }) => decisionSources.seededSetup),
+    unclassified: monteCarloSum(({ decisionSources }) => decisionSources.unclassified),
+  };
+  const monteCarloOrFallback = decisionSources.monteCarlo + decisionSources.fallback;
   const strategicMonteCarlo: StrategicMonteCarloReportDiagnostics = {
     decisions: monteCarloSum(({ decisions }) => decisions),
     candidatesConsidered: monteCarloSum(({ candidatesConsidered }) => candidatesConsidered),
@@ -421,6 +433,11 @@ export function buildSimulationSummary(games: GameReport[], options: SimulationO
       .map(([value, count]) => ({ value, count })),
     planAheadAgreements: monteCarloSum(({ planAheadAgreements }) => planAheadAgreements),
     planAheadDisagreements: monteCarloSum(({ planAheadDisagreements }) => planAheadDisagreements),
+    decisionSources,
+    fallbackRate:
+      monteCarloOrFallback === 0
+        ? null
+        : decisionSources.fallback / monteCarloOrFallback,
     candidateSources: {
       tactical: monteCarloSum(({ candidateSources }) => candidateSources.tactical),
       immediateScore: monteCarloSum(({ candidateSources }) => candidateSources.immediateScore),
@@ -664,7 +681,7 @@ function buildBatchReport(options: SimulationOptions, games: GameReport[]): Simu
   };
   return {
     format: 'crossroads-offline-simulation',
-    schemaVersion: 5,
+    schemaVersion: 6,
     engineVersion: ENGINE_VERSION,
     rulebookCommit: RULEBOOK.commit,
     playtestRuleset: PLAYTEST_RULESET,
@@ -704,12 +721,15 @@ export function assembleSimulationBatchReport(
   return buildBatchReport(options, orderedReports);
 }
 
-export function runSimulationBatch(input: SimulationOptions): SimulationBatchReport {
+export function runSimulationBatch(
+  input: SimulationOptions,
+  profileSink?: (profile: StrategicMonteCarloDecisionProfile) => void,
+): SimulationBatchReport {
   const options = validateSimulationOptions(input);
   const games: GameReport[] = [];
   for (let index = 0; index < options.games; index++) {
     const seed = options.seedStart + index;
-    games.push(runGame(createConfig(options, seed), options, index + 1));
+    games.push(runGame(createConfig(options, seed), options, index + 1, profileSink));
   }
   return buildBatchReport(options, games);
 }
@@ -876,6 +896,10 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
     const diagnostics = summary.strategicMonteCarlo;
     lines.push(
       `Strategic Monte Carlo diagnostics: ${diagnostics.decisions} decisions; candidates considered ${diagnostics.candidatesConsidered}; rollouts completed/truncated ${diagnostics.completedRollouts}/${diagnostics.truncatedRollouts}; observed wins/losses/draws ${diagnostics.completedWins}/${diagnostics.completedLosses}/${diagnostics.completedDraws}; observed win rate ${diagnostics.observedWinRate === null ? 'not rated' : `${(diagnostics.observedWinRate * 100).toFixed(1)}%`}; Plan Ahead agreed/differed ${diagnostics.planAheadAgreements}/${diagnostics.planAheadDisagreements}`,
+    );
+    const sources = diagnostics.decisionSources;
+    lines.push(
+      `  Decision sources: Monte Carlo ${sources.monteCarlo}, tactical search ${sources.tacticalSearch}, forced ${sources.forcedAction}, fallback ${sources.fallback}, setup ${sources.seededSetup}, unclassified ${sources.unclassified}; fallback rate ${diagnostics.fallbackRate === null ? 'not rated' : `${(diagnostics.fallbackRate * 100).toFixed(1)}%`}`,
     );
     lines.push(
       `  Average completed score differential ${diagnostics.averageScoreDifferential === null ? 'not rated' : diagnostics.averageScoreDifferential.toFixed(2)}; average evaluated utility ${diagnostics.averageEvaluatedUtility === null ? 'not rated' : diagnostics.averageEvaluatedUtility.toFixed(3)}; selected candidate ranks ${histogramLabel({ sampleCount: diagnostics.selectedCandidateRanks.reduce((sum, item) => sum + item.count, 0), bins: diagnostics.selectedCandidateRanks })}`,

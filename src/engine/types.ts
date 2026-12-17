@@ -248,8 +248,17 @@ export type Command =
   | { type: 'restore'; characterId: string }
   | { type: 'skipRestore' };
 
+export type StrategicMonteCarloDecisionSource =
+  | 'monteCarlo'
+  | 'tacticalSearch'
+  | 'forcedAction'
+  | 'fallback'
+  | 'seededSetup';
+
 /** Reproducible bot provenance stored beside the legal engine command it selected. */
 export interface StrategicMonteCarloDecisionDiagnostics {
+  decisionSource?: StrategicMonteCarloDecisionSource;
+  preselectedCandidates?: number;
   candidatesConsidered: number;
   rolloutsPerCandidate: number;
   completedRollouts: number;

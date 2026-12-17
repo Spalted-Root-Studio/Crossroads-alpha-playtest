@@ -24,6 +24,11 @@ export function isStrategicMonteCarloDecisionDiagnostics(
   ] as const;
   if (
     countFields.some((field) => !isIntegerCount(value[field], field === 'selectedCandidateRank' ? 1 : 0)) ||
+    (value.preselectedCandidates !== undefined && !isIntegerCount(value.preselectedCandidates)) ||
+    (value.decisionSource !== undefined &&
+      !['monteCarlo', 'tacticalSearch', 'forcedAction', 'fallback', 'seededSetup'].includes(
+        value.decisionSource as string,
+      )) ||
     (value.observedWinRate !== null &&
       (typeof value.observedWinRate !== 'number' ||
         !Number.isFinite(value.observedWinRate) ||
