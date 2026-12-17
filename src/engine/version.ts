@@ -2,16 +2,16 @@
 export const RULEBOOK = {
   path: 'rulebook/src/crossroads.html',
   /** Last commit touching the rulebook source. */
-  commit: '222670c67238b5fb1723888710a9563b2632adc3',
+  commit: 'be479b354253b0481f6e36a95b2c1bd59c1a423f',
   /** Git blob hash of the current rulebook source. */
-  blob: 'a0ff0075c039a4179fbec8409637e6d39bddf803',
+  blob: '42031d09c9f8e8e15e86b51842ca4e1591587eb2',
 } as const;
 
-export const ENGINE_VERSION = '0.11.0';
+export const ENGINE_VERSION = '0.12.0';
 
 export const PLAYTEST_RULESET = {
   id: 'crossroads-digital-playtest',
-  version: '0.11.0-experimental.1',
+  version: '0.12.0-experimental.1',
   scope: 'experimental-playtest',
   amendments: [
     {
@@ -56,6 +56,11 @@ export const PLAYTEST_RULESET = {
       id: 'short-rest-reservation',
       description:
         'Short Rest reserves the Hero for its player’s next turn without shielding it from existing effects.',
+    },
+    {
+      id: 'alternating-team-matches',
+      description:
+        'Four- and six-player team matches alternate seats between Team A (players 1, 3, 5) and Team B (players 2, 4, 6). Teammates play normally and combine claimed cards for one team score.',
     },
   ],
 } as const;

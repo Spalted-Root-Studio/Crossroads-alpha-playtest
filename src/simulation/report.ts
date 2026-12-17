@@ -1,6 +1,7 @@
 import {
   cardPoints,
   isStrategicMonteCarloDecisionDiagnostics,
+  matchStandings,
   PLAYTEST_RULESET,
   seatForPlayer,
   type BotStrategy,
@@ -581,13 +582,12 @@ function buildEnding(state: GameState, options: GameReportOptions): GameEndingRe
     };
   }
 
-  const scoreLeaders = state.players
-    .map((player, index) => ({ index, score: player.score }))
-    .filter((entry) => entry.score === Math.max(...state.players.map((player) => player.score)))
-    .map((entry) => entry.index);
-  const mostCards = Math.max(...scoreLeaders.map((index) => state.players[index]!.claimed.length));
-  const cardLeaders = scoreLeaders.filter((index) => state.players[index]!.claimed.length === mostCards);
-  const expectedWinners = [...cardLeaders].sort((a, b) => a - b);
+  const standings = matchStandings(state.config, state.players);
+  const highestScore = Math.max(...standings.map((standing) => standing.score));
+  const scoreLeaders = standings.filter((standing) => standing.score === highestScore);
+  const mostCards = Math.max(...scoreLeaders.map((standing) => standing.cards));
+  const cardLeaders = scoreLeaders.filter((standing) => standing.cards === mostCards);
+  const expectedWinners = cardLeaders.flatMap((standing) => standing.playerIndices).sort((a, b) => a - b);
   const actualWinners = [...state.result.winners].sort((a, b) => a - b);
   if (
     expectedWinners.length !== actualWinners.length ||
@@ -600,16 +600,26 @@ function buildEnding(state: GameState, options: GameReportOptions): GameEndingRe
   let outcomeDetail: string;
   if (scoreLeaders.length === 1) {
     winBasis = 'highestScore';
-    const winner = state.players[scoreLeaders[0]!]!;
-    outcomeDetail = `${winner.name} wins outright with ${winner.score} points.`;
+    const winner = scoreLeaders[0]!;
+    const members = winner.playerIndices.map((index) => state.players[index]!.name).join(' & ');
+    const name = state.config.matchMode === 'teams' ? `${winner.label} (${members})` : winner.label;
+    outcomeDetail = `${name} wins outright with ${winner.score} points.`;
   } else if (cardLeaders.length === 1) {
     winBasis = 'mostCards';
-    const winner = state.players[cardLeaders[0]!]!;
-    outcomeDetail = `${winner.name} wins the most-cards tie-break with ${winner.claimed.length} cards after tying at ${winner.score} points.`;
+    const winner = cardLeaders[0]!;
+    const members = winner.playerIndices.map((index) => state.players[index]!.name).join(' & ');
+    const name = state.config.matchMode === 'teams' ? `${winner.label} (${members})` : winner.label;
+    outcomeDetail = `${name} wins the most-cards tie-break with ${winner.cards} cards after tying at ${winner.score} points.`;
   } else {
     winBasis = 'sharedVictory';
-    const names = cardLeaders.map((index) => state.players[index]!.name).join(' and ');
-    outcomeDetail = `Shared victory: ${names} tie on score (${state.players[cardLeaders[0]!]!.score}) and cards (${mostCards}).`;
+    const names = cardLeaders
+      .map((group) => {
+        if (state.config.matchMode !== 'teams') return group.label;
+        const members = group.playerIndices.map((index) => state.players[index]!.name).join(' & ');
+        return `${group.label} (${members})`;
+      })
+      .join(' and ');
+    outcomeDetail = `Shared victory: ${names} tie on score (${scoreLeaders[0]!.score}) and cards (${mostCards}).`;
   }
 
   return {

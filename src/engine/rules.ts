@@ -4,7 +4,7 @@ import { getAction } from './actions';
 import { DIRECTIONS, inBounds, isAdjacent, neighbors, pos, reachable, segKey, xy, type Pos, type SegmentKey } from './board';
 import { cardLabel, cardPoints } from './cards';
 import type { ActionTarget, CharacterState, EndReason, GameResult, GameState, PassiveId, Snapshot } from './types';
-import { decisionPlayerIndex } from './players';
+import { decisionPlayerIndex, matchStandings } from './players';
 
 export function log(draft: GameState, type: string, text: string, data?: Record<string, unknown>): void {
   draft.log.push({ turn: draft.turn, player: decisionPlayerIndex(draft), type, text, ...(data ? { data } : {}) });
@@ -343,14 +343,17 @@ export function restoreSnapshot(draft: GameState, snap: Snapshot): void {
 
 /** Rulebook §Winning: highest score, then most cards claimed, otherwise shared victory. */
 export function computeResult(state: GameState, reason: EndReason): GameResult {
-  const key = (i: number) => [state.players[i]!.score, state.players[i]!.claimed.length] as const;
-  let winners: number[] = [];
-  state.players.forEach((_, i) => {
-    if (winners.length === 0) return void (winners = [i]);
-    const [s, c] = key(i);
-    const [bs, bc] = key(winners[0]!);
-    if (s > bs || (s === bs && c > bc)) winners = [i];
-    else if (s === bs && c === bc) winners.push(i);
-  });
+  const standings = matchStandings(state.config, state.players);
+  const best = standings.reduce(
+    (leader, standing) =>
+      standing.score > leader.score ||
+      (standing.score === leader.score && standing.cards > leader.cards)
+        ? standing
+        : leader,
+  );
+  const winners = standings
+    .filter((standing) => standing.score === best.score && standing.cards === best.cards)
+    .flatMap((standing) => standing.playerIndices)
+    .sort((a, b) => a - b);
   return { reason, winners };
 }

@@ -202,6 +202,8 @@ function isPlayerSeat(value: unknown): value is PlayerSeat {
 function isGameConfig(value: unknown): value is GameConfig {
   if (!isRecord(value)) return false;
   if (!Array.isArray(value.players) || !value.players.every((player) => typeof player === 'string')) return false;
+  if (value.matchMode !== undefined && value.matchMode !== 'freeForAll' && value.matchMode !== 'teams') return false;
+  if (value.matchMode === 'teams' && value.players.length !== 4 && value.players.length !== 6) return false;
   if (value.seats !== undefined && (!Array.isArray(value.seats) || !value.seats.every(isPlayerSeat))) return false;
   if (Array.isArray(value.seats) && value.seats.length !== value.players.length) return false;
   if (!Array.isArray(value.characters) || !value.characters.every(isCharacterDef)) return false;

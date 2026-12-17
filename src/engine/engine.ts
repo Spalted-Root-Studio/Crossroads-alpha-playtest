@@ -44,7 +44,7 @@ import {
   type LogEntry,
   type PendingTrade,
 } from './types';
-import { decisionPlayerIndex, seatForPlayer } from './players';
+import { decisionPlayerIndex, matchStandings, seatForPlayer } from './players';
 import { ENGINE_VERSION, PLAYTEST_RULESET, RULEBOOK } from './version';
 
 export class IllegalCommandError extends Error {
@@ -81,6 +81,12 @@ function d20(draft: GameState): number {
 
 function validateConfig(config: GameConfig): void {
   if (!inRange(config.players.length, LIMITS.players)) illegal(`Players must be ${LIMITS.players.join('–')}`);
+  if (config.matchMode !== undefined && config.matchMode !== 'freeForAll' && config.matchMode !== 'teams') {
+    illegal('Unknown match mode');
+  }
+  if (config.matchMode === 'teams' && config.players.length !== 4 && config.players.length !== 6) {
+    illegal('Team matches require 4 or 6 players');
+  }
   if (config.seats !== undefined) {
     if (!Array.isArray(config.seats) || config.seats.length !== config.players.length) {
       illegal('One seat controller is required for each player');
@@ -383,8 +389,15 @@ function endGame(draft: GameState, reason: EndReason): void {
   draft.phase = 'gameOver';
   draft.activation = null;
   draft.provisionalEnd = false;
-  const names = draft.result.winners.map((i) => draft.players[i]!.name).join(' & ');
-  log(draft, 'gameOver', `Game over (${reason}): ${names} ${draft.result.winners.length > 1 ? 'share victory' : 'wins'}`, {
+  const winners = matchStandings(draft.config, draft.players).filter((standing) =>
+    standing.playerIndices.some((index) => draft.result!.winners.includes(index)),
+  );
+  const names = winners.map((standing) =>
+    draft.config.matchMode === 'teams'
+      ? `${standing.label} (${standing.playerIndices.map((index) => draft.players[index]!.name).join(' & ')})`
+      : standing.label,
+  ).join(' & ');
+  log(draft, 'gameOver', `Game over (${reason}): ${names} ${winners.length > 1 ? 'share victory' : 'wins'}`, {
     ...draft.result,
   });
 }

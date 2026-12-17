@@ -9,6 +9,9 @@ import {
   isOccupied,
   isSegmentBlocked,
   legalCommands,
+  matchGroupIndexForPlayer,
+  matchGroups,
+  matchStandings,
   neighbors,
   normalMoveDestinations,
   randInt,
@@ -146,7 +149,9 @@ function forcedRestore(state: GameState, commands: Command[]): BotChoice | null 
 }
 
 function scoreGain(before: GameState, after: GameState, player: number): number {
-  return after.players[player]!.score - before.players[player]!.score;
+  const beforeStanding = matchStandings(before.config, before.players)[matchGroupIndexForPlayer(before.config, player)]!;
+  const afterStanding = matchStandings(after.config, after.players)[matchGroupIndexForPlayer(after.config, player)]!;
+  return afterStanding.score - beforeStanding.score;
 }
 
 function actionCanScore(state: GameState, command: Extract<Command, { type: 'action' }>): boolean {
@@ -351,11 +356,12 @@ function planAheadStateValue(state: GameState, rootPlayer: number): number {
     return -1_000_000;
   }
 
-  const root = state.players[rootPlayer]!;
-  let opponentScore = 0;
-  for (let player = 0; player < state.players.length; player++) {
-    if (player !== rootPlayer) opponentScore += state.players[player]!.score;
-  }
+  const rootGroupIndex = matchGroupIndexForPlayer(state.config, rootPlayer);
+  const standings = matchStandings(state.config, state.players);
+  const root = standings[rootGroupIndex]!;
+  const opponentScore = Math.max(
+    ...standings.filter((standing) => standing.index !== rootGroupIndex).map((standing) => standing.score),
+  );
 
   const rootOptions = availableOptions(state, null);
   return (root.score - opponentScore) * 1_000 + rootOptions * 10 + visibleTopPoints(state);
@@ -374,8 +380,10 @@ function planAheadSearch(
   const actingPlayer = decisionPlayerIndex(state);
   const evaluated = commands.map((command) => {
     const next = apply(state, command).state;
-    const gain = next.players[actingPlayer]!.score - state.players[actingPlayer]!.score;
-    const immediate = (actingPlayer === rootPlayer ? gain : -gain) * 100;
+    const gain = scoreGain(state, next, actingPlayer);
+    const actingTeam = matchGroupIndexForPlayer(state.config, actingPlayer);
+    const rootTeam = matchGroupIndexForPlayer(state.config, rootPlayer);
+    const immediate = (actingTeam === rootTeam ? gain : -gain) * 100;
     return { command, next, immediate };
   });
 
@@ -386,12 +394,13 @@ function planAheadSearch(
     return leftKey.localeCompare(rightKey);
   });
 
-  let best = actingPlayer === rootPlayer ? -Infinity : Infinity;
+  const sameTeam = matchGroupIndexForPlayer(state.config, actingPlayer) === matchGroupIndexForPlayer(state.config, rootPlayer);
+  let best = sameTeam ? -Infinity : Infinity;
   for (const candidate of sorted.slice(0, PLAN_AHEAD_COMMAND_LIMIT)) {
     const value =
       candidate.immediate +
       planAheadSearch(candidate.next, remaining - 1, rootPlayer);
-    if (actingPlayer === rootPlayer) best = Math.max(best, value);
+    if (sameTeam) best = Math.max(best, value);
     else best = Math.min(best, value);
   }
   return best;
@@ -516,26 +525,36 @@ function playerPositionPotential(state: GameState, player: number): PlayerPositi
 }
 
 export function rolloutPositionValue(state: GameState, player: number): number {
-  const ownPotential = playerPositionPotential(state, player);
+  const rootGroupIndex = matchGroupIndexForPlayer(state.config, player);
+  const groups = matchGroups(state.config);
+  const ownPotential = groups[rootGroupIndex]!.playerIndices.reduce(
+    (total, teammate) => total + playerPositionPotential(state, teammate).value,
+    0,
+  );
   let bestOpponentPotential = 0;
-  for (let opponent = 0; opponent < state.players.length; opponent++) {
-    if (opponent === player) continue;
-    bestOpponentPotential = Math.max(bestOpponentPotential, playerPositionPotential(state, opponent).value);
+  for (const group of groups) {
+    if (group.index === rootGroupIndex) continue;
+    const potential = group.playerIndices.reduce(
+      (total, teammate) => total + playerPositionPotential(state, teammate).value,
+      0,
+    );
+    bestOpponentPotential = Math.max(bestOpponentPotential, potential);
   }
-  return ownPotential.value - bestOpponentPotential * 0.8;
+  return ownPotential - bestOpponentPotential * 0.8;
 }
 
 function rolloutStateValue(state: GameState, player: number): number {
-  const opponentScore = state.players.reduce(
-    (best, contestant, index) => (index === player ? best : Math.max(best, contestant.score)),
-    0,
-  );
+  const rootGroupIndex = matchGroupIndexForPlayer(state.config, player);
+  const standings = matchStandings(state.config, state.players);
+  const rootScore = standings[rootGroupIndex]!.score;
+  const opponentScore = Math.max(...standings.filter((standing) => standing.index !== rootGroupIndex).map((standing) => standing.score));
   const activeCharacter = state.activation?.characterId;
   const activeOptions =
-    activeCharacter && decisionPlayerIndex(state) === player
+    activeCharacter &&
+    matchGroupIndexForPlayer(state.config, decisionPlayerIndex(state)) === rootGroupIndex
       ? normalMoveDestinations(state, activeCharacter).length + actionTargets(state, activeCharacter).length * 2
       : 0;
-  return (state.players[player]!.score - opponentScore) * 100 + rolloutPositionValue(state, player) + activeOptions * 4;
+  return (rootScore - opponentScore) * 100 + rolloutPositionValue(state, player) + activeOptions * 4;
 }
 
 function quickPlayerOpportunity(state: GameState, player: number): number {
@@ -572,10 +591,20 @@ function quickPlayerOpportunity(state: GameState, player: number): number {
 }
 
 function rolloutQuickPositionValue(state: GameState, player: number): number {
-  const own = quickPlayerOpportunity(state, player);
+  const rootGroupIndex = matchGroupIndexForPlayer(state.config, player);
+  const groups = matchGroups(state.config);
+  const own = groups[rootGroupIndex]!.playerIndices.reduce(
+    (total, teammate) => total + quickPlayerOpportunity(state, teammate),
+    0,
+  );
   let opponent = 0;
-  for (let index = 0; index < state.players.length; index++) {
-    if (index !== player) opponent = Math.max(opponent, quickPlayerOpportunity(state, index));
+  for (const group of groups) {
+    if (group.index === rootGroupIndex) continue;
+    const opportunity = group.playerIndices.reduce(
+      (total, teammate) => total + quickPlayerOpportunity(state, teammate),
+      0,
+    );
+    opponent = Math.max(opponent, opportunity);
   }
   return own - opponent * 0.8;
 }
@@ -594,13 +623,14 @@ function choosePlanAheadLite(
   }
 
   const player = decisionPlayerIndex(state);
+  const sameTeam = matchGroupIndexForPlayer(state.config, player) === matchGroupIndexForPlayer(state.config, rootPlayer);
   const activeCharacter = state.activation?.characterId ?? null;
   const currentQuickPosition = rolloutQuickPositionValue(state, rootPlayer);
   const scored = commands.map((command) => {
     const next = apply(state, command).state;
-    const scoreGainForActor = next.players[player]!.score - state.players[player]!.score;
+    const scoreGainForActor = scoreGain(state, next, player);
     const quickPositionGain =
-      (rolloutQuickPositionValue(next, rootPlayer) - currentQuickPosition) * (player === rootPlayer ? 1 : -1);
+      (rolloutQuickPositionValue(next, rootPlayer) - currentQuickPosition) * (sameTeam ? 1 : -1);
     const obstruction =
       command.type === 'action' ? obstructionImpact(state, next, activeCharacter) : 0;
     const quickValue = scoreGainForActor * 100 + quickPositionGain * 8 + obstruction * 5;
@@ -721,13 +751,14 @@ export function prepareStrategicMonteCarloRolloutState(
 }
 
 function finishingPosition(state: GameState, player: number): number {
-  const rootScore = state.players[player]!.score;
-  const rootCards = state.players[player]!.claimed.length;
+  const rootGroupIndex = matchGroupIndexForPlayer(state.config, player);
+  const standings = matchStandings(state.config, state.players);
+  const root = standings[rootGroupIndex]!;
   return (
     1 +
-    state.players.filter((contestant, index) => {
-      if (index === player) return false;
-      return contestant.score > rootScore || (contestant.score === rootScore && contestant.claimed.length > rootCards);
+    standings.filter((standing) => {
+      if (standing.index === rootGroupIndex) return false;
+      return standing.score > root.score || (standing.score === root.score && standing.cards > root.cards);
     }).length
   );
 }
@@ -735,8 +766,9 @@ function finishingPosition(state: GameState, player: number): number {
 function completedRolloutStatus(state: GameState, player: number): StrategicMonteCarloRolloutStatus {
   const winners = state.result?.winners;
   if (!winners || winners.length === 0) throw new Error('A completed rollout has no engine-reported winners.');
-  if (winners.length > 1) return 'completedDraw';
-  return winners[0] === player ? 'completedWin' : 'completedLoss';
+  const winningGroups = new Set(winners.map((winner) => matchGroupIndexForPlayer(state.config, winner)));
+  if (winningGroups.size > 1) return 'completedDraw';
+  return winningGroups.has(matchGroupIndexForPlayer(state.config, player)) ? 'completedWin' : 'completedLoss';
 }
 
 function estimatedRolloutUtility(state: GameState, player: number, scoreDifferential: number): number {
@@ -766,11 +798,10 @@ export function runStrategicMonteCarloRollout(
     commandCount++;
   }
 
-  const rootScore = rolloutState.players[rootPlayer]!.score;
-  const bestOpponentScore = rolloutState.players.reduce(
-    (best, player, index) => (index === rootPlayer ? best : Math.max(best, player.score)),
-    0,
-  );
+  const rootGroupIndex = matchGroupIndexForPlayer(rolloutState.config, rootPlayer);
+  const standings = matchStandings(rolloutState.config, rolloutState.players);
+  const rootScore = standings[rootGroupIndex]!.score;
+  const bestOpponentScore = Math.max(...standings.filter((standing) => standing.index !== rootGroupIndex).map((standing) => standing.score));
   const scoreDifferential = rootScore - bestOpponentScore;
   if (rolloutState.result) {
     return {
@@ -778,9 +809,11 @@ export function runStrategicMonteCarloRollout(
       finalScore: rootScore,
       scoreDifferential,
       finishingPosition: finishingPosition(rolloutState, rootPlayer),
-      estimatedUtility: rolloutState.result.winners.length > 1
+      estimatedUtility: new Set(rolloutState.result.winners.map((winner) =>
+        matchGroupIndexForPlayer(rolloutState.config, winner),
+      )).size > 1
         ? 0.5
-        : rolloutState.result.winners[0] === rootPlayer
+        : rolloutState.result.winners.includes(rootPlayer)
           ? 1
           : 0,
       positionalValue: rolloutPositionValue(rolloutState, rootPlayer),

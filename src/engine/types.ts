@@ -26,6 +26,8 @@ export type PlayerSeat =
 export interface GameConfig {
   /** Player names in clockwise seating order (2–6). */
   players: string[];
+  /** Teams assigns alternating seats (1, 3, 5 vs 2, 4, 6) to two teams. */
+  matchMode?: MatchMode;
   /** One controller per player; omitted for backward-compatible all-human games. */
   seats?: PlayerSeat[];
   /** Shared characters, or the candidate pool when `characterSelection` is set. */
@@ -47,6 +49,7 @@ export interface GameConfig {
 
 export type CharacterSelectionMode = 'randomDraft' | 'playerSelection';
 export type CharacterPool = 'coreOnly' | 'mixed';
+export type MatchMode = 'freeForAll' | 'teams';
 
 export interface CharacterSelection {
   mode: CharacterSelectionMode;
@@ -158,7 +161,7 @@ export type EndReason = 'noCards' | 'noCharacters' | 'lastCharacter' | 'deadlock
 
 export interface GameResult {
   reason: EndReason;
-  /** Indices of winning players; more than one means a shared victory. */
+  /** Winning player indices (all members of a winning team); includes tied individual players/teams. */
   winners: number[];
 }
 

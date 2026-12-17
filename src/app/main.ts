@@ -12,6 +12,9 @@ import {
   PLAYTEST_RULESET,
   RULEBOOK,
   legalCommands,
+  matchGroupIndexForPlayer,
+  matchGroups,
+  matchStandings,
   seatForPlayer,
   segEnds,
   xy,
@@ -271,9 +274,12 @@ function botStrategyName(strategy: BotStrategy): string {
 
 function playerLabel(state: GameState, index: number): string {
   const seat = seatForPlayer(state.config, index);
-  return seat.controller === 'bot'
+  const name = seat.controller === 'bot'
     ? `${playerName(state, index)} (${botStrategyName(seat.strategy)} bot)`
     : `${playerName(state, index)} (human)`;
+  if (state.config.matchMode !== 'teams') return name;
+  const group = matchGroups(state.config)[matchGroupIndexForPlayer(state.config, index)]!;
+  return `${group.label} · ${name}`;
 }
 
 function isBotStrategy(value: string): value is BotStrategy {
@@ -914,6 +920,12 @@ function renderSetup(): string {
             <select id="player-count" name="playerCount">
               ${[2, 3, 4, 5, 6].map((count) => `<option value="${count}" ${count === 2 ? 'selected' : ''}>${count}</option>`).join('')}
             </select>
+            <label class="field-label" for="match-mode">Match mode</label>
+            <select id="match-mode" name="matchMode">
+              <option value="freeForAll" selected>Free-for-all</option>
+              <option value="teams" disabled>Teams (4 or 6 players)</option>
+            </select>
+            <p class="field-hint" id="team-mode-hint" hidden>Team A is players 1, 3, 5; Team B is players 2, 4, 6. Seats alternate turns (A1, B1, A2, B2, and A3, B3 with six players). Coordinate freely; each player plays normally and a team combines its card claims into one score.</p>
             <div class="player-fields">${playerInputs}</div>
             <p class="field-hint">Mixed games pause at human seats and resume bot play automatically.</p>
           </fieldset>
@@ -1215,11 +1227,18 @@ function renderPromptDetail(state: GameState, commands: Command[]): string {
 }
 
 function renderScores(state: GameState, headingId = 'scores-title'): string {
-  return `<section class="card score-card" aria-labelledby="${headingId}">
-    <h3 id="${headingId}">Scores</h3>
-    <div class="table-scroll"><table>
-      <thead><tr><th>Player</th><th>Points</th><th>Cards</th></tr></thead>
-      <tbody>${state.players
+  const isTeamMatch = state.config.matchMode === 'teams';
+  const currentGroup = isTeamMatch ? matchGroupIndexForPlayer(state.config, state.currentPlayer) : -1;
+  const rows = isTeamMatch
+    ? matchStandings(state.config, state.players).map((standing) => {
+        const members = standing.playerIndices.map((index) => state.players[index]!.name).join(' & ');
+        const active = state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && standing.index === currentGroup;
+        return `<tr class="${active ? 'current-player' : ''}">
+          <th scope="row">${escapeHtml(`${standing.label} (${members})`)}${active ? '<span class="sr-only">, current team</span>' : ''}</th>
+          <td>${standing.score}</td><td>${standing.cards}</td>
+        </tr>`;
+      }).join('')
+    : state.players
         .map(
           (player, index) =>
             `<tr class="${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.currentPlayer === index ? 'current-player' : ''}">
@@ -1227,7 +1246,12 @@ function renderScores(state: GameState, headingId = 'scores-title'): string {
               <td>${player.score}</td><td>${player.claimed.length}</td>
             </tr>`,
         )
-        .join('')}</tbody>
+        .join('');
+  return `<section class="card score-card" aria-labelledby="${headingId}">
+    <h3 id="${headingId}">Scores</h3>
+    <div class="table-scroll"><table>
+      <thead><tr><th>${isTeamMatch ? 'Team' : 'Player'}</th><th>Points</th><th>Cards</th></tr></thead>
+      <tbody>${rows}</tbody>
     </table></div>
   </section>`;
 }
@@ -1414,10 +1438,30 @@ function renderResult(state: GameState, idPrefix = ''): string {
     commandCount: session?.cursor ?? 0,
   });
   const winners = report.contestants.filter((contestant) => contestant.winner);
-  const headline =
-    report.ending.winBasis === 'sharedVictory'
+  const winningGroups = state.config.matchMode === 'teams'
+    ? matchStandings(state.config, state.players).filter((standing) =>
+        standing.playerIndices.some((index) => state.result!.winners.includes(index)),
+      )
+    : [];
+  const headline = state.config.matchMode === 'teams'
+    ? report.ending.winBasis === 'sharedVictory'
+      ? `Shared victory: ${winningGroups.map((standing) => standing.label).join(' & ')}`
+      : `${winningGroups[0]?.label ?? 'No team'} wins`
+    : report.ending.winBasis === 'sharedVictory'
       ? `Shared victory: ${winners.map((winner) => winner.name).join(' & ')}`
       : `${winners[0]?.name ?? 'No winner'} wins`;
+  const contestantRows = state.config.matchMode === 'teams'
+    ? matchStandings(state.config, state.players).map((standing) => {
+        const members = standing.playerIndices.map((index) => report.contestants[index]!);
+        const completedTurns = members.reduce((total, contestant) => total + contestant.completedTurns, 0);
+        return `<tr><th scope="row">${escapeHtml(`${standing.label} (${members.map((member) => member.name).join(' & ')})`)}</th><td>${standing.score}</td><td>${standing.cards}</td><td>${completedTurns}</td><td>~${completedTurns * 30} sec</td></tr>`;
+      }).join('')
+    : report.contestants
+        .map(
+          (contestant) =>
+            `<tr><th scope="row">${escapeHtml(contestant.name)}</th><td>${contestant.score}</td><td>${contestant.cardsClaimed}</td><td>${contestant.completedTurns}</td><td>~${contestant.estimatedTurnSeconds} sec</td></tr>`,
+        )
+        .join('');
   const characterRows = report.characters
     .map((character) => {
       const impact = character.scoringImpactHeuristic.value;
@@ -1490,13 +1534,8 @@ function renderResult(state: GameState, idPrefix = ''): string {
     <p class="game-report-outcome">${escapeHtml(report.ending.outcomeDetail)}</p>
     <h4>Contestant turns and estimated time</h4>
     <div class="table-scroll"><table class="game-report-table">
-      <thead><tr><th>Contestant</th><th>Score</th><th>Cards</th><th>Completed turns</th><th>Estimated time</th></tr></thead>
-      <tbody>${report.contestants
-        .map(
-          (contestant) =>
-            `<tr><th scope="row">${escapeHtml(contestant.name)}</th><td>${contestant.score}</td><td>${contestant.cardsClaimed}</td><td>${contestant.completedTurns}</td><td>~${contestant.estimatedTurnSeconds} sec</td></tr>`,
-        )
-        .join('')}</tbody>
+      <thead><tr><th>${state.config.matchMode === 'teams' ? 'Team' : 'Contestant'}</th><th>Score</th><th>Cards</th><th>Completed turns</th><th>Estimated time</th></tr></thead>
+      <tbody>${contestantRows}</tbody>
     </table></div>
     <h4>Action and movement counts</h4>
     <div class="table-scroll"><table class="game-report-table">
@@ -2225,6 +2264,17 @@ function syncPlayerSeatFields(activeCount: number): void {
   }
 }
 
+function syncMatchModeField(activeCount: number): void {
+  const mode = document.querySelector<HTMLSelectElement>('#match-mode');
+  const teamsOption = mode?.querySelector<HTMLOptionElement>('option[value="teams"]');
+  const hint = document.querySelector<HTMLElement>('#team-mode-hint');
+  if (!mode || !teamsOption || !hint) return;
+  const teamsAvailable = activeCount === 4 || activeCount === 6;
+  teamsOption.disabled = !teamsAvailable;
+  if (!teamsAvailable && mode.value === 'teams') mode.value = 'freeForAll';
+  hint.hidden = !teamsAvailable || mode.value !== 'teams';
+}
+
 function startGame(form: HTMLFormElement): void {
   const formData = new FormData(form);
   const count = Number(formData.get('playerCount'));
@@ -2250,11 +2300,14 @@ function startGame(form: HTMLFormElement): void {
   }
   const selectionMode = String(formData.get('selectionMode'));
   const characterPool = String(formData.get('characterPool'));
+  const matchMode = String(formData.get('matchMode') ?? 'freeForAll');
   if (
     (selectionMode !== 'randomDraft' && selectionMode !== 'playerSelection') ||
-    (characterPool !== 'coreOnly' && characterPool !== 'mixed')
+    (characterPool !== 'coreOnly' && characterPool !== 'mixed') ||
+    (matchMode !== 'freeForAll' && matchMode !== 'teams') ||
+    (matchMode === 'teams' && count !== 4 && count !== 6)
   ) {
-    setFeedback('error', 'Choose a valid character selection method and pool.');
+    setFeedback('error', 'Choose a valid match mode, character selection method and pool.');
     render();
     return;
   }
@@ -2266,6 +2319,7 @@ function startGame(form: HTMLFormElement): void {
   const config: GameConfig = {
     players,
     seats,
+    matchMode,
     characters,
     characterSelection: { mode: selectionMode, pool: characterPool, count: characterCount },
     stackSize,
@@ -2487,6 +2541,12 @@ app.addEventListener('change', (event) => {
   if (target.id === 'player-count') {
     const activeCount = Number((target as HTMLSelectElement).value);
     syncPlayerSeatFields(activeCount);
+    syncMatchModeField(activeCount);
+    return;
+  }
+  if (target.id === 'match-mode') {
+    const activeCount = Number(document.querySelector<HTMLSelectElement>('#player-count')?.value ?? 2);
+    syncMatchModeField(activeCount);
     return;
   }
   if (/^player-\d+-control$/.test(target.id)) {
