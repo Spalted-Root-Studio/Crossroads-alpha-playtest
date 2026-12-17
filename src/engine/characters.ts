@@ -22,13 +22,16 @@ import {
   finishMovement,
   inPlay,
   isOccupied,
+  isPositionBlocked,
   isSegmentBlocked,
   log,
   movementDestinationsFrom,
+  normalMoveDestinations,
   actionTargetsFor,
   returnCharacter,
   sanctuaryProtects,
   stackWithinMoves,
+  vaultDestinationsFrom,
 } from './rules';
 import type { ActionTarget, CharacterDef, GameState, PassiveId } from './types';
 
@@ -64,12 +67,17 @@ export const ACTION_REFERENCE: Readonly<Record<string, AbilityReference>> = {
   teleport: {
     name: 'Teleport',
     description:
-      'Swap with a character in line of sight. Teleport is unavailable after ordinary Move; choosing it first consumes that Move even if the check fails. Natural-20 bonus movement remains separate.',
+      'Choose another Hero within four straight, unobstructed segments and in line of sight; on success, swap positions. It is unavailable after ordinary Move, and attempting it consumes that Move even on ordinary failure. Natural-1 rollback and natural-20 bonus movement follow the usual rules.',
   },
   ward: {
-    name: 'Ward',
+    name: 'Ward / Block',
     description:
-      'Choose an empty or occupied intersection one normal move away. A Hero there cannot be targeted by another Hero Action until the creator’s next activation; Ward does not block movement or claiming. When Shift copies Ward, the Shapeshifter is the creator.',
+      'Choose Ward to protect an empty or occupied intersection one normal move away from Hero Action targeting, or Block to stop Heroes and line of sight at an unoccupied legal normal-move destination until the creator’s next activation.',
+  },
+  vault: {
+    name: 'Vault',
+    description:
+      'Choose a Move or Dash attempt and a destination exactly two connected segments away, optionally turning and ignoring up to one obstruction. Success completes that movement; ordinary failure forfeits only that selected attempt.',
   },
   kill: {
     name: 'Kill',
@@ -112,11 +120,6 @@ export const PASSIVE_REFERENCE: Readonly<Record<PassiveId, AbilityReference>> = 
     description:
       'While ready, adjacent Heroes cannot Dash or Short Rest, and their normal movement is limited to one segment. Their Hero Action checks take −2.',
   },
-  vault: {
-    name: 'Vault',
-    description:
-      'Once per activation, enhance one Move or Dash to travel exactly two connected segments, ignoring up to one obstruction; other movements are one segment. Inspire or Encore may use Vault without spending the Monk’s next activation allowance unless Restrain limits the movement.',
-  },
 };
 
 export const CORE_CHARACTERS: readonly CharacterDef[] = [
@@ -137,7 +140,7 @@ export const ADVANCED_CHARACTERS: readonly CharacterDef[] = [
   { id: 'warlock', name: 'Warlock', action: 'destroy', dc: 5 },
   { id: 'necromancer', name: 'Necromancer', action: 'undeath', dc: 12 },
   { id: 'shapeshifter', name: 'Shapeshifter', action: 'shift' },
-  { id: 'monk', name: 'Monk', dc: 10, passives: ['vault'] },
+  { id: 'monk', name: 'Monk', action: 'vault', dc: 12 },
 ];
 
 export const ALL_CHARACTERS: readonly CharacterDef[] = [...CORE_CHARACTERS, ...ADVANCED_CHARACTERS];
@@ -148,6 +151,33 @@ function actorPosition(state: GameState, characterId: string): Pos | null {
 
 function attackCrossesBarrier(state: GameState, from: Pos, to: Pos): boolean {
   return isSegmentBlocked(state, segKey(from, to));
+}
+
+function hasClearLineOfSight(state: GameState, from: Pos, to: Pos): boolean {
+  if (isPositionBlocked(state, from) || isPositionBlocked(state, to)) return false;
+  return lineOfSight(
+    from,
+    to,
+    (seg) => isSegmentBlocked(state, seg),
+    (position) => isOccupied(state, position) || isPositionBlocked(state, position),
+  );
+}
+
+function teleportCanTarget(state: GameState, actorId: string, targetId: string): boolean {
+  if (actorId === targetId) return false;
+  if (
+    actorId === 'sorcerer' &&
+    state.activation?.characterId === actorId &&
+    state.activation.moved &&
+    state.activation.choice !== 'action'
+  ) {
+    return false;
+  }
+  const from = actorPosition(state, actorId);
+  const to = actorPosition(state, targetId);
+  if (from === null || to === null) return false;
+  const between = straightLine(from, to);
+  return between !== null && between.length + 1 <= 4 && hasClearLineOfSight(state, from, to);
 }
 
 function targetString(target: ActionTarget, key: 'characterId' | 'copyCharacterId' | 'seg'): string {
@@ -267,7 +297,7 @@ registerAction({
 registerAction({
   id: 'revive',
   targets: (state) => {
-    const destinations = PERIMETER.filter((p) => !isOccupied(state, p));
+    const destinations = PERIMETER.filter((p) => !isOccupied(state, p) && !isPositionBlocked(state, p));
     if (destinations.length === 0) return [];
     return state.characterOrder
       .filter((id) => state.characters[id]!.status === 'eliminated')
@@ -335,36 +365,53 @@ registerAction({
 });
 
 registerAction({
-  id: 'teleport',
+  id: 'vault',
   targets: (state, actorId) => {
-    if (actorId === 'sorcerer' && state.activation?.characterId === actorId && state.activation.moved) {
-      return [];
-    }
     const from = actorPosition(state, actorId);
     if (from === null) return [];
+    const activation = state.activation?.characterId === actorId ? state.activation : null;
+    const destinations = vaultDestinationsFrom(state, actorId, from);
     const targets: ActionTarget[] = [];
-    for (const character of inPlay(state)) {
-      if (character.id === actorId || character.pos === null) continue;
-      if (
-        !lineOfSight(
-          from,
-          character.pos,
-          (seg) => isSegmentBlocked(state, seg),
-          (p) => isOccupied(state, p),
-        )
-      ) {
-        continue;
-      }
-      targets.push({ characterId: character.id });
+    if (!activation || !activation.moved) {
+      targets.push(...destinations.map((to) => ({ movement: 'move', to })));
+    }
+    if ((!activation || activation.choice === null) && destinations.length > 0) {
+      targets.push(...destinations.map((to) => ({ movement: 'dash', to })));
     }
     return targets;
   },
   resolve: (draft, actorId, target) => {
+    const from = actorPosition(draft, actorId);
+    const to = targetPosition(target, 'to');
+    const movement = target.movement;
+    if (
+      from === null ||
+      (movement !== 'move' && movement !== 'dash') ||
+      !vaultDestinationsFrom(draft, actorId, from).includes(to)
+    ) {
+      throw new Error('Vault movement attempt is no longer legal');
+    }
+    finishMovement(draft, actorId, from, to, movement === 'move' ? 'normal' : 'dash');
+  },
+});
+
+registerAction({
+  id: 'teleport',
+  targets: (state, actorId) => {
+    return inPlay(state)
+      .filter((character) => teleportCanTarget(state, actorId, character.id))
+      .map((character) => ({ characterId: character.id }));
+  },
+  resolve: (draft, actorId, target) => {
+    const targetId = targetString(target, 'characterId');
     const actor = draft.characters[actorId];
-    const other = draft.characters[targetString(target, 'characterId')];
-    if (!actor || !other || actor.pos === null || other.pos === null) throw new Error('Teleport target is no longer in play');
+    const other = draft.characters[targetId];
+    if (!actor || !other || !teleportCanTarget(draft, actorId, targetId)) {
+      throw new Error('Teleport target is no longer within four unobstructed segments and in line of sight');
+    }
     const actorFrom = actor.pos;
     const otherFrom = other.pos;
+    if (actorFrom === null || otherFrom === null) throw new Error('Teleport target is no longer in play');
     finishMovement(draft, actorId, actorFrom, otherFrom);
     finishMovement(draft, other.id, otherFrom, actorFrom);
   },
@@ -375,13 +422,35 @@ registerAction({
   targets: (state, actorId) => {
     const from = actorPosition(state, actorId);
     if (from === null) return [];
-    return neighbors(from)
-      .filter((to) => !isSegmentBlocked(state, segKey(from, to)))
-      .map((to) => ({ to }));
+    return [
+      ...neighbors(from)
+        .filter((to) => !isSegmentBlocked(state, segKey(from, to)))
+        .map((to) => ({ to })),
+      ...normalMoveDestinations(state, actorId)
+        .filter((to) => !isOccupied(state, to))
+        .map((to) => ({ operation: 'block', to })),
+    ];
   },
   resolve: (draft, actorId, target) => {
     const from = actorPosition(draft, actorId);
     const to = targetPosition(target, 'to');
+    if (target.operation === 'block') {
+      if (
+        from === null ||
+        isOccupied(draft, to) ||
+        isPositionBlocked(draft, to) ||
+        !normalMoveDestinations(draft, actorId).includes(to)
+      ) {
+        throw new Error('Block position is no longer an unoccupied legal normal-move destination');
+      }
+      draft.blockedPositions = draft.blockedPositions.filter((blocked) => blocked.creatorId !== actorId);
+      draft.blockedPositions.push({ position: to, creatorId: actorId });
+      log(draft, 'block', `${charName(draft, actorId)} blocks ${to}`, {
+        characterId: actorId,
+        position: to,
+      });
+      return;
+    }
     if (from === null || !neighbors(from).includes(to) || isSegmentBlocked(draft, segKey(from, to))) {
       throw new Error('Ward position is no longer within one normal move');
     }
@@ -437,7 +506,7 @@ function warlockCanTarget(state: GameState, actorId: string, stackPos: Pos): boo
   const distance = between.length + 1;
   return (
     distance <= 4 &&
-    lineOfSight(from, stackPos, (seg) => isSegmentBlocked(state, seg), (p) => isOccupied(state, p))
+    hasClearLineOfSight(state, from, stackPos)
   );
 }
 
@@ -466,7 +535,7 @@ registerAction({
 registerAction({
   id: 'undeath',
   targets: (state) => {
-    const destinations = ALL_POSITIONS.filter((p) => !isOccupied(state, p));
+    const destinations = ALL_POSITIONS.filter((p) => !isOccupied(state, p) && !isPositionBlocked(state, p));
     if (destinations.length === 0) return [];
     return state.characterOrder
       .filter((id) => state.characters[id]!.status === 'eliminated')

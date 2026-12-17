@@ -7,6 +7,7 @@ import {
   dashDestinations,
   decisionPlayerIndex,
   isOccupied,
+  isPositionBlocked,
   isSegmentBlocked,
   legalCommands,
   matchGroupIndexForPlayer,
@@ -157,11 +158,11 @@ function scoreGain(before: GameState, after: GameState, player: number): number 
 function actionCanScore(state: GameState, command: Extract<Command, { type: 'action' }>): boolean {
   const actorId = state.activation?.characterId;
   const actionId = state.config.characters.find((character) => character.id === actorId)?.action;
-  if (actionId === 'inspire' || actionId === 'teleport') return true;
+  if (actionId === 'inspire' || actionId === 'teleport' || actionId === 'vault') return true;
   if (actionId === 'shift') {
     const sourceId = command.target.copyCharacterId;
     const copiedAction = state.config.characters.find((character) => character.id === sourceId)?.action;
-    if (copiedAction === 'inspire' || copiedAction === 'teleport') return true;
+    if (copiedAction === 'inspire' || copiedAction === 'teleport' || copiedAction === 'vault') return true;
   }
   const [roll] = rollD20(state.rng);
   return roll === 20;
@@ -443,7 +444,7 @@ function openDistancesToStacks(state: GameState, start: number): Map<number, num
     if (targets.has(position)) distances.set(position, distanceByPosition[position]!);
     for (const next of neighbors(position)) {
       if (distanceByPosition[next] !== -1 || isSegmentBlocked(state, segKey(position, next))) continue;
-      if (isOccupied(state, next)) continue;
+      if (isOccupied(state, next) || isPositionBlocked(state, next)) continue;
       distanceByPosition[next] = distanceByPosition[position]! + 1;
       queue.push(next);
     }
@@ -732,6 +733,7 @@ function rolloutSeed(state: GameState, rolloutIndex: number, salt: string): numb
     stacks: state.stacks.map((stack) => [stack.pos, stack.cards.length, stack.cards.at(-1)]),
     barriers: state.barriers.map(({ seg }) => seg),
     wards: state.wards.map(({ creatorId, position }) => [creatorId, position]),
+    blockedPositions: state.blockedPositions.map(({ creatorId, position }) => [creatorId, position]),
     logLength: state.log.length,
   };
   return hash(`${state.config.seed}:${JSON.stringify(publicState)}:${rolloutIndex}:${salt}`);

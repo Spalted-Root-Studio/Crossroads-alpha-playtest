@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-labelledby="token-title">
+  <title id="token-title">Sentinel Block token: squat standing stone with a carved rune</title>
+  <path id="stone-outline" d="M5 31.7 6.8 15.2 12.4 10.1 16.3 8.5 24.7 8.5 29.5 10.5 34 15.1 35 31.5Q35.2 34.8 32 35H8Q4.8 34.8 5 31.7Z" fill="#66745f" stroke="#29362c" stroke-width="2.2" stroke-linejoin="round"/>
+  <path id="stone-rune" d="M20 14.2v14.8m-5.2-9.8L20 22.1l5.2-2.9m-9.1 7.9 3.9-2.4 3.9 2.4" fill="none" stroke="#e4d7ae" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

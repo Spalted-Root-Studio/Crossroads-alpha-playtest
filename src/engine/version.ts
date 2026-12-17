@@ -2,16 +2,16 @@
 export const RULEBOOK = {
   path: 'rulebook/src/crossroads.html',
   /** Last commit touching the rulebook source. */
-  commit: 'be479b354253b0481f6e36a95b2c1bd59c1a423f',
+  commit: '9d90fe90616bfa897b62cd9c1e5b0f78fb4beef3',
   /** Git blob hash of the current rulebook source. */
-  blob: '42031d09c9f8e8e15e86b51842ca4e1591587eb2',
+  blob: '2e23554b9e3c1ebf547487cfab204f6c30ebe630',
 } as const;
 
-export const ENGINE_VERSION = '0.12.0';
+export const ENGINE_VERSION = '0.13.0';
 
 export const PLAYTEST_RULESET = {
   id: 'crossroads-digital-playtest',
-  version: '0.12.0-experimental.1',
+  version: '0.13.0-experimental.1',
   scope: 'experimental-playtest',
   amendments: [
     {
@@ -19,14 +19,19 @@ export const PLAYTEST_RULESET = {
       description: 'Warlock Action DC is 5.',
     },
     {
-      id: 'ranger-monk-enhanced-movement-once-per-activation',
+      id: 'ranger-stride-once-per-activation',
       description:
-        'Ranger is Passive, DC 13; Stride enhances only Dash. Monk Vault retains one Move-or-Dash use per own activation and the Bard Inspire/Encore exception.',
+        'Ranger is Passive, DC 13; Stride enhances only Dash once per own activation.',
     },
     {
       id: 'sorcerer-teleport-consumes-ordinary-move',
       description:
         'Sorcerer cannot Teleport after ordinary Move; choosing Teleport first consumes that Move even on an ordinary failed check. Natural 1 rolls back normally, and natural-20 bonus movement remains separate.',
+    },
+    {
+      id: 'sorcerer-teleport-four-segment-range',
+      description:
+        'Teleport swaps the Sorcerer with another Hero within four straight segments and clear line of sight; barriers, Heroes and Block tokens obstruct the path.',
     },
     {
       id: 'hero-ability-alternatives',
@@ -43,9 +48,9 @@ export const PLAYTEST_RULESET = {
         'Dash uses the Hero’s Dash DC (defaulting to its Action DC or DC 10; Ranger DC 13 and Sorcerer DC 12). Restore is mandatory when eligible; a successful Hero Action check makes it optional.',
     },
     {
-      id: 'sentinel-ward',
+      id: 'sentinel-ward-and-block',
       description:
-        'Sentinel Wards an empty or occupied intersection one normal move away; Heroes there cannot be targeted by other Hero Actions until the creator’s next activation. A copied Ward belongs to the Shapeshifter.',
+        'Sentinel chooses Ward to protect an empty or occupied intersection one normal move away from Hero Action targeting, or Block to place a token on an unoccupied legal normal-move destination. Block prevents Heroes entering or passing through the intersection and blocks line of sight until the creator’s next activation; a copied effect belongs to the Shapeshifter.',
     },
     {
       id: 'paladin-restraint-movement',
@@ -56,6 +61,11 @@ export const PLAYTEST_RULESET = {
       id: 'short-rest-reservation',
       description:
         'Short Rest reserves the Hero for its player’s next turn without shielding it from existing effects.',
+    },
+    {
+      id: 'monk-vault-dc12-action',
+      description:
+        'Monk Vault is a DC 12 Action on a chosen Move or Dash attempt: success travels exactly two connected segments, optionally turning and ignoring up to one obstruction; ordinary failure forfeits only that attempt.',
     },
     {
       id: 'alternating-team-matches',

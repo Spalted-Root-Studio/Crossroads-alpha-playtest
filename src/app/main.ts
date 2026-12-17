@@ -31,7 +31,7 @@ import {
 } from '../engine';
 import { cardView } from './card-view';
 import { heroReferenceForId, type HeroArchetype, type HeroReference } from './hero-reference';
-import { characterTokenArt } from './token-art';
+import { BLOCKED_POSITION_TOKEN_ART, characterTokenArt } from './token-art';
 import { buildGameReport } from '../simulation/report';
 import {
   profilesForSuite,
@@ -315,6 +315,7 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
       : target;
   const targetId = typeof copiedTarget.characterId === 'string' ? copiedTarget.characterId : null;
   const destination = typeof copiedTarget.to === 'number' ? coordinateLabel(copiedTarget.to) : null;
+  const movement = copiedTarget.movement === 'dash' ? 'Dash' : copiedTarget.movement === 'move' ? 'Move' : null;
   const stack = typeof copiedTarget.stackPos === 'number' ? coordinateLabel(copiedTarget.stackPos) : null;
   const sourceStack = typeof copiedTarget.fromStackPos === 'number' ? coordinateLabel(copiedTarget.fromStackPos) : null;
   const destinationStack = typeof copiedTarget.toStackPos === 'number' ? coordinateLabel(copiedTarget.toStackPos) : null;
@@ -336,7 +337,11 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
     case 'teleport':
       return `Teleport: swap with ${characterName(state, targetId ?? 'character')} only`;
     case 'ward':
-      return `Ward position ${destination ?? ''}`.trim();
+      return copiedTarget.operation === 'block'
+        ? `Block intersection ${destination ?? ''}`.trim()
+        : `Ward position ${destination ?? ''}`.trim();
+    case 'vault':
+      return `Vault via ${movement ?? 'Move'} to ${destination ?? ''}`.trim();
     case 'kill':
       return `Kill: ${characterName(state, targetId ?? 'character')}`;
     case 'destroy':
@@ -349,11 +354,17 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
       const copiedName =
         sourceAction === 'inspire' && state.characters[targetId ?? '']?.status === 'exhausted'
           ? 'Encore'
+          : sourceAction === 'ward' && copiedTarget.operation === 'block'
+            ? 'Block'
+            : sourceAction === 'ward'
+              ? 'Ward'
           : sourceAction
             ? actionDisplayName(sourceAction)
             : 'Action';
       let detail = '';
-      if (targetId) detail = destination ? `${characterName(state, targetId)} to ${destination}` : characterName(state, targetId);
+      if (sourceAction === 'vault' && movement) detail = `${movement} to ${destination ?? ''}`.trim();
+      else if (targetId) detail = destination ? `${characterName(state, targetId)} to ${destination}` : characterName(state, targetId);
+      else if (sourceAction === 'ward' && copiedTarget.operation === 'block') detail = `intersection ${destination ?? ''}`.trim();
       else if (destination) detail = `to ${destination}`;
       else if (sourceStack && destinationStack) detail = `pilfer from ${sourceStack} to ${destinationStack}`;
       else if (stack) detail = `at ${stack}`;
@@ -706,6 +717,20 @@ function renderBoard(state: GameState): string {
         </g>`;
       })
     .join('');
+  const blockedPositionMarkers = [...new Set(state.blockedPositions.map((blocked) => blocked.position))]
+      .map((position) => {
+        const x = 50 + (position % 9) * 100;
+        const y = 50 + Math.floor(position / 9) * 100;
+        const creators = state.blockedPositions
+          .filter((blocked) => blocked.position === position)
+          .map((blocked) => characterName(state, blocked.creatorId));
+        const label = `Blocked intersection at ${coordinateLabel(position)}, created by ${creators.join(' and ')}; it blocks Hero movement and line of sight`;
+        return `<g class="blocked-position-marker" role="img" aria-label="${escapeHtml(label)}">
+          <title>${escapeHtml(label)}</title>
+          <image href="${escapeHtml(BLOCKED_POSITION_TOKEN_ART)}" x="${x - 20}" y="${y - 20}" width="40" height="40" aria-hidden="true" />
+        </g>`;
+      })
+      .join('');
 
   const coordinateLabels = Array.from({ length: 9 }, (_, i) => {
     const offset = 50 + i * 100;
@@ -803,6 +828,7 @@ function renderBoard(state: GameState): string {
     <g class="node-dot-layer" aria-hidden="true">${nodeDots}</g>
     <g class="barrier-layer">${barrierLines}</g>
     <g class="stack-layer">${stackMarkers}</g>
+    <g class="blocked-position-layer">${blockedPositionMarkers}</g>
     <g class="character-layer">${characterMarkers}</g>
     <g class="ward-layer">${wardMarkers}</g>
     <g class="node-layer">${nodes}</g>
@@ -1421,11 +1447,17 @@ function renderStacksAndBarriers(state: GameState): string {
           .map((ward) => `${coordinateLabel(ward.position)} until ${characterName(state, ward.creatorId)} next activates`)
           .join(' · ')
       : 'No active Ward'}</p>
+    <p class="block-summary">${state.blockedPositions.length
+      ? state.blockedPositions
+          .map((blocked) => `${coordinateLabel(blocked.position)} until ${characterName(state, blocked.creatorId)} next activates`)
+          .join(' · ')
+      : 'No active Block'}</p>
     <div class="legend" aria-label="Board legend">
       <span><i class="legend-dot legal"></i>Legal destination</span>
       <span><i class="legend-dot target"></i>Legal Action target</span>
       <span><i class="legend-barrier"></i>Barrier</span>
       <span><i class="legend-ward"></i>Ward</span>
+      <span><i class="legend-block"></i>Blocked intersection</span>
     </div>
   </section>`;
 }

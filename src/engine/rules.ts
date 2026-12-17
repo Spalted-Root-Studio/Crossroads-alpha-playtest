@@ -38,19 +38,24 @@ export function isSegmentBlocked(state: GameState, seg: SegmentKey): boolean {
   return state.barriers.some((b) => b.seg === seg);
 }
 
+export function isPositionBlocked(state: GameState, position: Pos): boolean {
+  return state.blockedPositions.some((blocked) => blocked.position === position);
+}
+
 function ordinaryMovementDestinationsFrom(state: GameState, from: Pos): Pos[] {
+  if (isPositionBlocked(state, from)) return [];
   const out: Pos[] = [];
   for (const [dx, dy] of DIRECTIONS) {
     const [x, y] = xy(from);
     if (!inBounds(x + dx, y + dy)) continue;
     const next = pos(x + dx, y + dy);
-    if (isSegmentBlocked(state, segKey(from, next)) || isOccupied(state, next)) continue;
+    if (isSegmentBlocked(state, segKey(from, next)) || isOccupied(state, next) || isPositionBlocked(state, next)) continue;
     out.push(next);
   }
   return out;
 }
 
-/** Rulebook §Normal Movement; Vault enhances Move/Dash, while Stride is available only for Dash. */
+/** Rulebook §Normal Movement; Stride enhances Dash only. */
 export function movementDestinationsFrom(
   state: GameState,
   characterId: string,
@@ -59,21 +64,6 @@ export function movementDestinationsFrom(
 ): Pos[] {
   if (restrainedByPaladin(state, characterId)) return ordinaryMovementDestinationsFrom(state, from);
   const enhancedAvailable = !state.characters[characterId]?.enhancedMovementUsed;
-  if (hasPassive(state, characterId, 'vault') && enhancedAvailable) {
-    const destinations = new Set<Pos>();
-    for (const first of neighbors(from)) {
-      const firstObstructions =
-        Number(isSegmentBlocked(state, segKey(from, first))) + Number(isOccupied(state, first));
-      if (firstObstructions > 1) continue;
-      for (const second of neighbors(first)) {
-        if (second === from || isOccupied(state, second)) continue;
-        const obstructions = firstObstructions + Number(isSegmentBlocked(state, segKey(first, second)));
-        if (obstructions <= 1) destinations.add(second);
-      }
-    }
-    for (const to of ordinaryMovementDestinationsFrom(state, from)) destinations.add(to);
-    return [...destinations];
-  }
   if (!allowStride || !hasPassive(state, characterId, 'stride') || !enhancedAvailable) {
     return ordinaryMovementDestinationsFrom(state, from);
   }
@@ -84,7 +74,7 @@ export function movementDestinationsFrom(
       const [x, y] = xy(current);
       if (!inBounds(x + dx, y + dy)) break;
       const next = pos(x + dx, y + dy);
-      if (isSegmentBlocked(state, segKey(current, next)) || isOccupied(state, next)) break;
+      if (isSegmentBlocked(state, segKey(current, next)) || isOccupied(state, next) || isPositionBlocked(state, next)) break;
       out.push(next);
       current = next;
     }
@@ -92,12 +82,30 @@ export function movementDestinationsFrom(
   return out;
 }
 
+/** Possible endpoints for Monk Vault: two connected segments, with up to one obstruction ignored. */
+export function vaultDestinationsFrom(state: GameState, characterId: string, from: Pos): Pos[] {
+  if (isPositionBlocked(state, from) || restrainedByPaladin(state, characterId)) return [];
+  const destinations = new Set<Pos>();
+  for (const first of neighbors(from)) {
+    if (isPositionBlocked(state, first)) continue;
+    const firstObstructions =
+      Number(isSegmentBlocked(state, segKey(from, first))) + Number(isOccupied(state, first));
+    if (firstObstructions > 1) continue;
+    for (const second of neighbors(first)) {
+      if (second === from || isOccupied(state, second) || isPositionBlocked(state, second)) continue;
+      const obstructions = firstObstructions + Number(isSegmentBlocked(state, segKey(first, second)));
+      if (obstructions <= 1) destinations.add(second);
+    }
+  }
+  return [...destinations];
+}
+
 export function usesEnhancedMovement(state: GameState, characterId: string, from: Pos, to: Pos): boolean {
   const character = state.characters[characterId];
   if (
     !character ||
     character.enhancedMovementUsed ||
-    (!hasPassive(state, characterId, 'stride') && !hasPassive(state, characterId, 'vault'))
+    !hasPassive(state, characterId, 'stride')
   ) {
     return false;
   }
@@ -135,7 +143,14 @@ export function clearRestReservation(draft: GameState, characterId: string): voi
 /** Whether a stack is reachable using at most `maxMoves` legal one-segment moves. */
 export function stackWithinMoves(state: GameState, characterId: string, stackPos: Pos, maxMoves: number): boolean {
   const start = state.characters[characterId]?.pos;
-  if (start === undefined || start === null) return false;
+  if (
+    start === undefined ||
+    start === null ||
+    isPositionBlocked(state, start) ||
+    isPositionBlocked(state, stackPos)
+  ) {
+    return false;
+  }
   const queue: Array<{ pos: Pos; distance: number }> = [{ pos: start, distance: 0 }];
   const seen = new Set<Pos>([start]);
   while (queue.length > 0) {
@@ -144,6 +159,7 @@ export function stackWithinMoves(state: GameState, characterId: string, stackPos
     if (current.distance === maxMoves) continue;
     for (const next of neighbors(current.pos)) {
       if (seen.has(next) || isSegmentBlocked(state, segKey(current.pos, next))) continue;
+      if (isPositionBlocked(state, next)) continue;
       if (isOccupied(state, next) && next !== stackPos) continue;
       seen.add(next);
       queue.push({ pos: next, distance: current.distance + 1 });
@@ -203,6 +219,7 @@ export function finishMovement(
   to: Pos,
   movementKind: MovementKind = 'ability',
 ): void {
+  if (isPositionBlocked(draft, to)) throw new Error('Movement cannot enter a Blocked intersection');
   const c = draft.characters[characterId]!;
   c.pos = to;
   const stack = stackAt(draft, to);
@@ -278,6 +295,9 @@ export function returnCharacter(
   excludeFromRestore = false,
   actorId?: string,
 ): void {
+  if (isOccupied(draft, to) || isPositionBlocked(draft, to)) {
+    throw new Error('Return destination is occupied or blocked');
+  }
   const c = draft.characters[characterId]!;
   c.status = status;
   c.pos = to;
@@ -317,6 +337,7 @@ export function takeSnapshot(state: GameState): Snapshot {
     stacks: state.stacks,
     barriers: state.barriers,
     wards: state.wards,
+    blockedPositions: state.blockedPositions,
     players: state.players,
     discard: state.discard,
     restoreExclusions: state.restoreExclusions,
@@ -332,6 +353,7 @@ export function restoreSnapshot(draft: GameState, snap: Snapshot): void {
   draft.stacks = s.stacks;
   draft.barriers = s.barriers;
   draft.wards = s.wards;
+  draft.blockedPositions = s.blockedPositions;
   draft.players = s.players;
   draft.discard = s.discard;
   draft.restoreExclusions = s.restoreExclusions;

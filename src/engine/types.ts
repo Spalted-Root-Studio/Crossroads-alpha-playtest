@@ -14,7 +14,7 @@ export interface CharacterDef {
   passives?: PassiveId[];
 }
 
-export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'bargain' | 'restrain' | 'vault';
+export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'bargain' | 'restrain';
 
 export const BOT_STRATEGIES = ['hybrid', 'pointFocused', 'obstructionFocused', 'planAhead', 'strategicMonteCarlo'] as const;
 export type BotStrategy = (typeof BOT_STRATEGIES)[number];
@@ -75,6 +75,11 @@ export interface Ward {
   creatorId: string;
 }
 
+export interface BlockedPosition {
+  position: Pos;
+  creatorId: string;
+}
+
 export interface Stack {
   pos: Pos;
   /** Face-up stack; the last element is the top card. */
@@ -100,6 +105,7 @@ export interface Snapshot {
   stacks: Stack[];
   barriers: Barrier[];
   wards: Ward[];
+  blockedPositions: BlockedPosition[];
   players: PlayerState[];
   discard: Card[];
   restoreExclusions: string[];
@@ -199,6 +205,7 @@ export interface GameState {
   discard: Card[];
   barriers: Barrier[];
   wards: Ward[];
+  blockedPositions: BlockedPosition[];
   /** Setup-roll count; Reshape may exceed it, up to 20 total barriers. */
   barrierCap: number;
   barriersToPlace: number;

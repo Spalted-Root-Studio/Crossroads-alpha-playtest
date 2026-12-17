@@ -20,6 +20,7 @@ import {
   finishMovement,
   inPlay,
   isOccupied,
+  isPositionBlocked,
   isSegmentBlocked,
   log,
   normalMoveDestinations,
@@ -146,7 +147,7 @@ function validateConfig(config: GameConfig): void {
     if (c.passives !== undefined) {
       if (
         !Array.isArray(c.passives) ||
-        c.passives.some((passive) => !['sanctuary', 'stride', 'trade', 'bargain', 'restrain', 'vault'].includes(passive))
+        c.passives.some((passive) => !['sanctuary', 'stride', 'trade', 'bargain', 'restrain'].includes(passive))
       ) {
         illegal(`Unknown passive for ${c.id}`);
       }
@@ -164,6 +165,7 @@ function validateConfig(config: GameConfig): void {
 /** Rulebook §Setup: starting positions are unoccupied perimeter intersections more than one normal move from every stack. */
 function placementError(state: GameState, p: Pos): string | null {
   if (!isPerimeter(p)) return `${p} is not a perimeter intersection`;
+  if (isPositionBlocked(state, p)) return `${p} is blocked`;
   if (isOccupied(state, p)) return `${p} is occupied`;
   if (state.stacks.some((s) => s.pos === p || isAdjacent(s.pos, p))) return `${p} is within one move of a stack`;
   return null;
@@ -223,6 +225,7 @@ export function createGame(config: GameConfig): GameState {
     discard: [],
     barriers: [],
     wards: [],
+    blockedPositions: [],
     barrierCap: 0,
     barriersToPlace: 0,
     restoreExclusions: [],
@@ -824,6 +827,11 @@ function execute(draft: GameState, cmd: Command): void {
         draft.wards = draft.wards.filter((ward) => ward.creatorId !== c.id);
         log(draft, 'wardExpire', `${charName(draft, c.id)}'s Ward expires`);
       }
+      const expiredBlocks = draft.blockedPositions.filter((blocked) => blocked.creatorId === c.id);
+      if (expiredBlocks.length > 0) {
+        draft.blockedPositions = draft.blockedPositions.filter((blocked) => blocked.creatorId !== c.id);
+        log(draft, 'blockExpire', `${charName(draft, c.id)}'s Block expires`);
+      }
       draft.activation = {
         characterId: c.id,
         startPos: c.pos,
@@ -911,6 +919,9 @@ function execute(draft: GameState, cmd: Command): void {
       if (!actionTargets(draft, act.characterId).some((t) => sameTarget(t, cmd.target))) illegal('Illegal Action target');
       const checkDef = def.action === 'shift' ? charDef(draft, targetStringForShift(cmd.target)) : def;
       if (def.action === 'shift' || (act.characterId === 'sorcerer' && def.action === 'teleport')) {
+        act.moved = true;
+      }
+      if (def.action === 'vault' && cmd.target.movement === 'move') {
         act.moved = true;
       }
       act.choice = 'action';

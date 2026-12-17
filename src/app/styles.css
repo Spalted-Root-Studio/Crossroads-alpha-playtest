@@ -849,6 +849,14 @@ select:focus-visible,
   pointer-events: none;
 }
 
+.blocked-position-layer {
+  pointer-events: none;
+}
+
+.blocked-position-marker image {
+  pointer-events: none;
+}
+
 .ward-ring {
   fill: none;
   stroke: #8b5c18;
@@ -1460,6 +1468,12 @@ select:focus-visible,
   font-size: 0.75rem;
 }
 
+.block-summary {
+  margin: 0.55rem 0;
+  color: #4a5844;
+  font-size: 0.75rem;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -1497,6 +1511,14 @@ select:focus-visible,
   height: 0.75rem;
   border: 2px dashed #8b5c18;
   border-radius: 50%;
+}
+
+.legend-block {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid #29362c;
+  border-radius: 25% 35% 12% 12%;
+  background: #66745f;
 }
 
 .result-card {
