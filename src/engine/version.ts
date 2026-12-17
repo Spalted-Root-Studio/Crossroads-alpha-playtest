@@ -4,7 +4,7 @@ export const RULEBOOK = {
   /** Last commit touching the rulebook source. */
   commit: '9d90fe90616bfa897b62cd9c1e5b0f78fb4beef3',
   /** Git blob hash of the current rulebook source. */
-  blob: '2e23554b9e3c1ebf547487cfab204f6c30ebe630',
+  blob: '736b7ce09cae0ebc1727779db0d9515f81e7ad63',
 } as const;
 
 export const ENGINE_VERSION = '0.13.0';

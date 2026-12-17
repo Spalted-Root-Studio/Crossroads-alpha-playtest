@@ -21,6 +21,58 @@ const TOKEN_NAMES = [
 const READY_SHEET = new URL('../../rulebook/laser/crossroads-tokens-ready.svg', import.meta.url).href;
 const EXHAUSTED_SHEET = new URL('../../rulebook/laser/crossroads-tokens-exhausted.svg', import.meta.url).href;
 export const BLOCKED_POSITION_TOKEN_ART = new URL('./assets/sentinel-block-token.svg', import.meta.url).href;
+export const STACK_CRESTS_ART = new URL('./assets/stack-crests.svg', import.meta.url).href;
+
+const PHYSICAL_HERO_TOKEN_DIAMETER_MM = 25;
+const PHYSICAL_WARD_OUTER_DIAMETER_MM = 30;
+const PHYSICAL_WARD_INNER_DIAMETER_MM = 26;
+export const DIGITAL_HERO_TOKEN_OUTER_DIAMETER = 46;
+export const DIGITAL_STACK_MARKER_RADIUS = 29;
+export const DIGITAL_STACK_MARKER_DIAMETER = DIGITAL_STACK_MARKER_RADIUS * 2;
+const DIGITAL_UNITS_PER_PHYSICAL_MM = DIGITAL_HERO_TOKEN_OUTER_DIAMETER / PHYSICAL_HERO_TOKEN_DIAMETER_MM;
+
+const wardOuterRadius = (PHYSICAL_WARD_OUTER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2;
+const wardInnerRadius = (PHYSICAL_WARD_INNER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2;
+
+export const DIGITAL_WARD_RING_GEOMETRY = {
+  outerRadius: wardOuterRadius,
+  innerRadius: wardInnerRadius,
+  radius: (wardOuterRadius + wardInnerRadius) / 2,
+  strokeWidth: wardOuterRadius - wardInnerRadius,
+};
+
+const BLOCK_TOKEN_VIEWBOX_SIZE = 40;
+// Includes the shared stone SVG's outline stroke.
+const BLOCK_TOKEN_VISIBLE_SIZE_IN_VIEWBOX = 32.4;
+export const BLOCKED_POSITION_TOKEN_DISPLAY_SIZE =
+  (DIGITAL_STACK_MARKER_DIAMETER * BLOCK_TOKEN_VIEWBOX_SIZE) / BLOCK_TOKEN_VISIBLE_SIZE_IN_VIEWBOX;
+
+const STACK_CREST_IDS: Readonly<Record<string, string>> = {
+  Crown: 'crown',
+  Dragon: 'dragon',
+  Tree: 'tree',
+};
+
+function svgNumber(value: number): string {
+  return Number(value.toFixed(2)).toString();
+}
+
+export function wardRingMarkup(x: number, y: number): string {
+  return `<circle class="ward-ring" cx="${x}" cy="${y}" r="${svgNumber(DIGITAL_WARD_RING_GEOMETRY.radius)}" stroke-width="${svgNumber(DIGITAL_WARD_RING_GEOMETRY.strokeWidth)}" />`;
+}
+
+export function blockedPositionTokenMarkup(x: number, y: number): string {
+  const size = BLOCKED_POSITION_TOKEN_DISPLAY_SIZE;
+  const halfSize = size / 2;
+  return `<image href="${BLOCKED_POSITION_TOKEN_ART}" x="${svgNumber(x - halfSize)}" y="${svgNumber(y - halfSize)}" width="${svgNumber(size)}" height="${svgNumber(size)}" aria-hidden="true" />`;
+}
+
+export function stackCrestMarkup(name: string, x: number, y: number): string {
+  const crestId = STACK_CREST_IDS[name];
+  if (!crestId) return '';
+
+  return `<svg class="stack-crest" x="${x - 20}" y="${y - 20}" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><use href="${STACK_CRESTS_ART}#${crestId}" /></svg>`;
+}
 
 export interface TokenArt {
   href: string;

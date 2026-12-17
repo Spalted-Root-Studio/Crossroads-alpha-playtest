@@ -31,7 +31,13 @@ import {
 } from '../engine';
 import { cardView } from './card-view';
 import { heroReferenceForId, type HeroArchetype, type HeroReference } from './hero-reference';
-import { BLOCKED_POSITION_TOKEN_ART, characterTokenArt } from './token-art';
+import {
+  blockedPositionTokenMarkup,
+  characterTokenArt,
+  DIGITAL_STACK_MARKER_RADIUS,
+  stackCrestMarkup,
+  wardRingMarkup,
+} from './token-art';
 import { buildGameReport } from '../simulation/report';
 import {
   profilesForSuite,
@@ -711,9 +717,7 @@ function renderBoard(state: GameState): string {
         const label = `Ward at ${coordinateLabel(position)}, created by ${creators.join(' and ')}`;
         return `<g class="ward-marker" role="img" aria-label="${escapeHtml(label)}">
           <title>${escapeHtml(label)}</title>
-          <circle class="ward-ring" cx="${x}" cy="${y}" r="29" />
-          <circle class="ward-badge" cx="${x - 21}" cy="${y - 21}" r="9" />
-          <text class="ward-mark" x="${x - 21}" y="${y - 18}">W</text>
+          ${wardRingMarkup(x, y)}
         </g>`;
       })
     .join('');
@@ -727,7 +731,7 @@ function renderBoard(state: GameState): string {
         const label = `Blocked intersection at ${coordinateLabel(position)}, created by ${creators.join(' and ')}; it blocks Hero movement and line of sight`;
         return `<g class="blocked-position-marker" role="img" aria-label="${escapeHtml(label)}">
           <title>${escapeHtml(label)}</title>
-          <image href="${escapeHtml(BLOCKED_POSITION_TOKEN_ART)}" x="${x - 20}" y="${y - 20}" width="40" height="40" aria-hidden="true" />
+          ${blockedPositionTokenMarkup(x, y)}
         </g>`;
       })
       .join('');
@@ -772,8 +776,8 @@ function renderBoard(state: GameState): string {
           </g>`
         : '';
       return `<g class="stack-marker" data-stack-pos="${position}" role="img" aria-label="${escapeHtml(description)}">
-        <circle class="stack-ring" cx="${x}" cy="${y}" r="29" />
-        <text class="stack-initial" x="${x}" y="${y + 5}">${name.slice(0, 1)}</text>
+        <circle class="stack-ring" cx="${x}" cy="${y}" r="${DIGITAL_STACK_MARKER_RADIUS}" />
+        ${stackCrestMarkup(name, x, y)}
         <circle class="stack-count-dot" cx="${x - 25}" cy="${y - 25}" r="12" />
         <text class="stack-count" x="${x - 25}" y="${y - 21}">${count}</text>
         ${face}

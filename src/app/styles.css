@@ -774,12 +774,8 @@ select:focus-visible,
   stroke-width: 4;
 }
 
-.stack-initial {
-  fill: #3c3323;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 22px;
-  font-weight: 800;
-  text-anchor: middle;
+.stack-crest {
+  color: #3c3323;
   pointer-events: none;
 }
 
@@ -860,21 +856,6 @@ select:focus-visible,
 .ward-ring {
   fill: none;
   stroke: #8b5c18;
-  stroke-width: 6;
-  stroke-dasharray: 10 5;
-}
-
-.ward-badge {
-  fill: #8b5c18;
-  stroke: #fff8e4;
-  stroke-width: 2;
-}
-
-.ward-mark {
-  fill: #fff8e4;
-  font-size: 12px;
-  font-weight: 800;
-  text-anchor: middle;
 }
 
 .segment-target {
