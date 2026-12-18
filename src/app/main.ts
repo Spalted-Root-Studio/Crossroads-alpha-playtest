@@ -68,7 +68,23 @@ import './hero-reference.css';
 type BoardCommandType = 'move' | 'dash' | 'bonusMove';
 type BoardMode = BoardCommandType | 'action';
 type ActionCommand = Extract<Command, { type: 'action' }>;
-type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'replay' | 'history' | 'balance' | 'baseline-regression' | 'settings';
+type LearningPanelName = 'tutorial' | 'rules' | 'stats' | 'report' | 'replay' | 'history' | 'balance' | 'baseline-regression' | 'settings';
+const TOOLBAR_MENU_TOGGLE_IDS: Record<LearningPanelName, string> = {
+  tutorial: 'toolbar-learn',
+  rules: 'toolbar-learn',
+  stats: 'toolbar-stats',
+  report: 'toolbar-stats',
+  replay: 'toolbar-game',
+  history: 'toolbar-stats',
+  balance: 'toolbar-test',
+  'baseline-regression': 'toolbar-test',
+  settings: 'toolbar-game',
+};
+
+function toolbarMenuToggleSelector(panel: LearningPanelName): string {
+  return `#${TOOLBAR_MENU_TOGGLE_IDS[panel]}`;
+}
+
 type CharacterDefinition = GameConfig['characters'][number];
 interface DisplayPreferences {
   textSize: 'standard' | 'large';
@@ -1660,8 +1676,8 @@ function renderGame(): string {
   const board = renderBoard(state);
 
   return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
-    ${renderPromptDetail(state, commandsForRender)}
-    <section class="board-column" aria-label="Game board">
+    <section class="board-column" aria-label="Game board and turn status">
+      ${renderPromptDetail(state, commandsForRender)}
       <section class="card board-card" aria-labelledby="board-title">
         <div class="board-heading">
           <div><h3 id="board-title">Game board</h3><p>${state.phase === 'placeCharacters' ? 'Place characters on perimeter points.' : state.phase === 'placeBarriers' ? 'Place only a segment offered by the engine.' : `Current player: ${escapeHtml(currentPlayer)}`}</p></div>
@@ -1676,11 +1692,11 @@ function renderGame(): string {
     </aside>
     <aside class="inspector-column" aria-label="Selected Hero details and game information">
       ${renderCharacterInfo(state)}
-      ${renderDiceTray(state)}
       <section class="card controls-card" aria-labelledby="controls-title">
         <h3 id="controls-title">Game controls</h3>
         <div id="phase-controls">${phaseControls}</div>
       </section>
+      ${renderDiceTray(state)}
       ${renderStacksAndBarriers(state)}
     </aside>
   </main>`;
@@ -1958,7 +1974,7 @@ function renderSettingsContent(): string {
     </section>
     <section class="settings-group" aria-labelledby="local-data-title">
       <h3 id="local-data-title">Local game data</h3>
-      <p><strong>Save in browser</strong> and <strong>Load browser save</strong> use this browser's local storage. <strong>Export replay</strong> downloads a file only when you choose it; imported replays are read locally. Nothing is uploaded.</p>
+      <p>Replay import and export remain local to this browser. Export downloads a file only when you choose it, and imported files are read locally. Nothing is uploaded.</p>
     </section>
   </div>`;
 }
@@ -1967,11 +1983,12 @@ function renderLearningPanel(): string {
   if (!activeLearningPanel) return '';
 
   const details: Record<LearningPanelName, { title: string; eyebrow: string }> = {
-    tutorial: { title: 'Tutorial', eyebrow: 'Optional guide' },
+    tutorial: { title: 'Tutorial game', eyebrow: 'Optional text guide' },
     rules: { title: 'Rules', eyebrow: 'Pinned rules reference' },
-    stats: { title: 'Stats', eyebrow: 'Live scores and game report' },
-    replay: { title: 'Replay', eyebrow: 'Browse deterministic command history' },
-    history: { title: 'History', eyebrow: 'Events and command cursor' },
+    stats: { title: 'Scores', eyebrow: 'Live scoreboard' },
+    report: { title: 'Report', eyebrow: 'Completed-game report' },
+    replay: { title: 'Replay game', eyebrow: 'Browse deterministic command history' },
+    history: { title: 'Game log', eyebrow: 'Events and command cursor' },
     balance: { title: 'Balance profiles', eyebrow: 'Local M11 screening runs' },
     'baseline-regression': { title: 'Baseline regression', eyebrow: 'Rulebook page 9 game formats' },
     settings: { title: 'Settings', eyebrow: 'Local display preferences and game setup' },
@@ -2011,16 +2028,17 @@ function renderLearningPanel(): string {
         </details>`
       : activeLearningPanel === 'stats'
         ? !session
-          ? '<p class="empty-note">Start or load a game to view live scores and its completed-game report.</p>'
-          : `<div class="stats-panel">
-              ${renderScores(session.state, 'stats-scores-title')}
-              ${renderResult(session.state, 'stats-') || '<p class="empty-note">The completed-game report will appear here when the game ends.</p>'}
-            </div>`
+          ? '<p class="empty-note">Start a game to view live scores.</p>'
+          : renderScores(session.state, 'stats-scores-title')
+        : activeLearningPanel === 'report'
+          ? !session
+            ? '<p class="empty-note">Start a game to view its completed-game report.</p>'
+            : renderResult(session.state, 'report-') || '<p class="empty-note">The completed-game report will appear here when the game ends.</p>'
         : activeLearningPanel === 'replay'
           ? !session
-            ? '<p class="empty-note">Start or import a replay to browse its command history.</p>'
+            ? '<p class="empty-note">Start or import a replay game to browse its command history.</p>'
             : `<div class="replay-panel">
-                <p>Browse this versioned replay with the command slider or step controls. Use the existing Export replay and Import replay controls to save or load a replay file.</p>
+                <p>Browse this versioned replay with the command slider or step controls. Use Game &gt; Export and Game &gt; Import to work with a replay file.</p>
                 <label class="replay-cursor-label" for="replay-cursor">Replay position</label>
                 <input id="replay-cursor" type="range" min="0" max="${Math.max(session.commands.length, 1)}" value="${session.cursor}" aria-valuetext="Command ${session.cursor} of ${session.commands.length}" ${session.commands.length === 0 ? 'disabled' : ''} />
                 <output class="replay-cursor-output" for="replay-cursor">Command ${session.cursor} of ${session.commands.length}${session.cursor > 0 ? ` · ${escapeHtml(historyCommandLabel(session.state, session.commands[session.cursor - 1]!))}` : ' · starting state'}</output>
@@ -2030,7 +2048,7 @@ function renderLearningPanel(): string {
                 </div>
               </div>`
           : !session
-            ? '<p class="empty-note">Start or load a game to browse its event and command history.</p>'
+            ? '<p class="empty-note">Start a game to browse its event and command history.</p>'
             : `<div class="history-panel">
                 <p>Select a command to move the existing history cursor. Events shown under each command come from deterministic engine replay.</p>
                 <ol class="history-command-list" aria-label="Command and event history">
@@ -2161,22 +2179,41 @@ function render(options: { focus?: string } = {}): void {
   commandsForRender = [];
   boardPositionsForRender = new Map();
   boardSegmentsForRender = new Map();
-  const toolbar = `<div class="toolbar" role="group" aria-label="Game, learning, history, and save controls">
-    <button id="toolbar-tutorial" type="button" class="toolbar-button" data-learning-action="tutorial" aria-expanded="${activeLearningPanel === 'tutorial'}">Tutorial</button>
-    <button id="toolbar-rules" type="button" class="toolbar-button" data-learning-action="rules" aria-expanded="${activeLearningPanel === 'rules'}">Rules</button>
-    <button id="toolbar-stats" type="button" class="toolbar-button" data-learning-action="stats" aria-expanded="${activeLearningPanel === 'stats'}">Stats</button>
-    <button id="toolbar-replay" type="button" class="toolbar-button" data-learning-action="replay" aria-expanded="${activeLearningPanel === 'replay'}">Replay</button>
-    <button id="toolbar-history" type="button" class="toolbar-button" data-learning-action="history" aria-expanded="${activeLearningPanel === 'history'}">History</button>
-    <button id="toolbar-settings" type="button" class="toolbar-button" data-learning-action="settings" aria-expanded="${activeLearningPanel === 'settings'}">Settings</button>
-    <button id="toolbar-balance" type="button" class="toolbar-button" data-learning-action="balance" aria-expanded="${activeLearningPanel === 'balance'}">Balance profiles</button>
-    <button id="toolbar-baseline-regression" type="button" class="toolbar-button" data-learning-action="baseline-regression" aria-expanded="${activeLearningPanel === 'baseline-regression'}">Baseline regression</button>
-    <button type="button" class="toolbar-button" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
-    <button type="button" class="toolbar-button" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
-    <button type="button" class="toolbar-button" data-ui-action="save" ${!session ? 'disabled' : ''}>Save in browser</button>
-    <button type="button" class="toolbar-button" data-ui-action="load">Load browser save</button>
-    <button type="button" class="toolbar-button" data-ui-action="export" ${!session ? 'disabled' : ''}>Export replay</button>
-    <label class="toolbar-button import-button">Import replay<input id="replay-file" type="file" accept="application/json,.json" /></label>
-    ${session ? '<button type="button" class="toolbar-button new-game-button" data-ui-action="new">New game</button>' : ''}
+  const toolbar = `<div class="toolbar" role="group" aria-label="Learn, stats, game, and test menus">
+    <details class="toolbar-menu" data-toolbar-menu="learn">
+      <summary id="toolbar-learn" class="toolbar-menu-toggle" aria-controls="toolbar-learn-panel">Learn</summary>
+      <div id="toolbar-learn-panel" class="toolbar-menu-panel" role="group" aria-label="Learn options">
+        <button type="button" class="toolbar-menu-item" data-learning-action="rules">Rules</button>
+        <button type="button" class="toolbar-menu-item" data-learning-action="tutorial">Tutorial game</button>
+      </div>
+    </details>
+    <details class="toolbar-menu" data-toolbar-menu="stats">
+      <summary id="toolbar-stats" class="toolbar-menu-toggle" aria-controls="toolbar-stats-panel">Stats</summary>
+      <div id="toolbar-stats-panel" class="toolbar-menu-panel" role="group" aria-label="Stats options">
+        <button type="button" class="toolbar-menu-item" data-learning-action="stats">Scores</button>
+        <button type="button" class="toolbar-menu-item" data-learning-action="history">Game log</button>
+        <button type="button" class="toolbar-menu-item" data-learning-action="report">Report</button>
+      </div>
+    </details>
+    <details class="toolbar-menu" data-toolbar-menu="game">
+      <summary id="toolbar-game" class="toolbar-menu-toggle" aria-controls="toolbar-game-panel">Game</summary>
+      <div id="toolbar-game-panel" class="toolbar-menu-panel" role="group" aria-label="Game options">
+        <button type="button" class="toolbar-menu-item" data-ui-action="new">New game</button>
+        <button type="button" class="toolbar-menu-item" data-learning-action="settings">Settings</button>
+        <button type="button" class="toolbar-menu-item" data-ui-action="undo" ${!session || session.cursor === 0 ? 'disabled' : ''}>Undo</button>
+        <button type="button" class="toolbar-menu-item" data-ui-action="redo" ${!session || session.cursor >= session.commands.length ? 'disabled' : ''}>Redo</button>
+        <button type="button" class="toolbar-menu-item" data-ui-action="export" ${!session ? 'disabled' : ''}>Export</button>
+        <label class="toolbar-menu-item import-button">Import<input id="replay-file" type="file" accept="application/json,.json" /></label>
+        <button type="button" class="toolbar-menu-item" data-learning-action="replay">Replay game</button>
+      </div>
+    </details>
+    <details class="toolbar-menu" data-toolbar-menu="test">
+      <summary id="toolbar-test" class="toolbar-menu-toggle" aria-controls="toolbar-test-panel">Test</summary>
+      <div id="toolbar-test-panel" class="toolbar-menu-panel" role="group" aria-label="Test options">
+        <button type="button" class="toolbar-menu-item" data-learning-action="balance">Balance profiles</button>
+        <button type="button" class="toolbar-menu-item" data-learning-action="baseline-regression">Baseline regression</button>
+      </div>
+    </details>
   </div>`;
   const feedbackMarkup = feedback
     ? `<div id="feedback" class="feedback feedback-${feedback.kind}" role="${feedback.kind === 'error' ? 'alert' : 'status'}">${escapeHtml(feedback.text)}</div>`
@@ -2638,6 +2675,10 @@ function isBoardMode(value: string): value is BoardMode {
 app.addEventListener('click', (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  const clickedMenu = target.closest<HTMLDetailsElement>('[data-toolbar-menu]');
+  for (const menu of app!.querySelectorAll<HTMLDetailsElement>('[data-toolbar-menu][open]')) {
+    if (menu !== clickedMenu) menu.open = false;
+  }
   const commandElement = target.closest<HTMLElement>('[data-command-index]');
   if (commandElement) {
     const command = commandIds.get(Number(commandElement.dataset.commandIndex));
@@ -2737,13 +2778,13 @@ app.addEventListener('click', (event) => {
     const closingPanel = activeLearningPanel;
     if (!closingPanel) return;
     activeLearningPanel = null;
-    render({ focus: `#toolbar-${closingPanel}` });
+    render({ focus: toolbarMenuToggleSelector(closingPanel) });
     return;
   }
   if (action === 'balance' || action === 'baseline-regression') {
     const suite: BalanceProfileSuite = action === 'baseline-regression' ? 'baseline-regression' : 'balance';
     const panel: LearningPanelName = suite === 'baseline-regression' ? 'baseline-regression' : 'balance';
-    const toolbarId = suite === 'baseline-regression' ? '#toolbar-baseline-regression' : '#toolbar-balance';
+    const toolbarId = '#toolbar-test';
     if (activeLearningPanel === panel) {
       activeLearningPanel = null;
       render({ focus: toolbarId });
@@ -2759,7 +2800,7 @@ app.addEventListener('click', (event) => {
     }
     return;
   }
-  if (!['tutorial', 'rules', 'stats', 'replay', 'history', 'settings'].includes(action)) return;
+  if (!['tutorial', 'rules', 'stats', 'report', 'replay', 'history', 'settings'].includes(action)) return;
 
   const panel = action as LearningPanelName;
   if (panel === 'replay' || panel === 'history') {
@@ -2768,16 +2809,24 @@ app.addEventListener('click', (event) => {
   }
   activeLearningPanel = activeLearningPanel === panel ? null : panel;
   render({
-    focus: activeLearningPanel ? '#learning-panel-title' : `#toolbar-${panel}`,
+    focus: activeLearningPanel ? '#learning-panel-title' : toolbarMenuToggleSelector(panel),
   });
 });
 
 app.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !activeLearningPanel) return;
+  if (event.key !== 'Escape') return;
+  const openMenu = app!.querySelector<HTMLDetailsElement>('[data-toolbar-menu][open]');
+  if (openMenu) {
+    event.preventDefault();
+    openMenu.open = false;
+    openMenu.querySelector<HTMLElement>('summary')?.focus();
+    return;
+  }
+  if (!activeLearningPanel) return;
   const closingPanel = activeLearningPanel;
   activeLearningPanel = null;
   event.preventDefault();
-  render({ focus: `#toolbar-${closingPanel}` });
+  render({ focus: toolbarMenuToggleSelector(closingPanel) });
 });
 
 app.addEventListener('keydown', (event) => {
