@@ -46,12 +46,16 @@
   border-color: var(--brass-500);
   outline: 1px solid var(--brass-700);
   outline-offset: 1px;
-  background: var(--paper-selected);
+  background: var(--parchment-selected-gradient);
+  box-shadow: var(--shadow-brass-inset);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
 }
 
 .hero-roster-select:hover:not([aria-pressed='true']):not(:disabled) {
   border-color: var(--brass-700);
-  background: var(--paper-hover);
+  background: var(--parchment-hover-gradient);
 }
 
 .hero-roster-select:focus-visible,
@@ -515,18 +519,21 @@
   border: var(--border-parchment);
   border-radius: var(--radius-2);
   color: var(--ink);
-  background: var(--paper-input);
+  background: var(--parchment-gradient);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
   text-align: left;
   cursor: pointer;
 }
 
 .history-step button:hover:not(:disabled) {
-  background: var(--paper-hover);
+  background: var(--parchment-hover-gradient);
 }
 
 .history-step.is-current button {
   border-inline-start: 4px solid var(--brass-500);
-  background: var(--paper-selected);
+  background: var(--parchment-selected-gradient);
 }
 
 .history-step strong {

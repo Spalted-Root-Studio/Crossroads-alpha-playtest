@@ -40,6 +40,7 @@ import {
 import { heroReferenceForId, type HeroArchetype, type HeroReference } from './hero-reference';
 import {
   blockedPositionTokenMarkup,
+  carvedWoodTextureMarkup,
   characterTokenArt,
   COIN_PURSE_BADGE_ART,
   DIGITAL_BOARD_TOKEN_SCALE,
@@ -827,12 +828,15 @@ function renderBoard(state: GameState): string {
       const lastClaimant = state.lastClaimingCharacterId === id;
       const claimantDescriptionId = `last-claimant-board-tooltip-${id}`;
       const art = characterTokenArt(name, status);
+      const woodTexture = art ? carvedWoodTextureMarkup(name, x - 22, y - 22, 44, `board-${id}`) : '';
       const tokenArtwork = art
         ? `<circle class="character-token-backdrop" cx="${x}" cy="${y}" r="22" fill="${art.fill}" stroke="${art.edge}" stroke-width="2" />
+          ${woodTexture}
           <svg class="character-token-art" x="${x - 22}" y="${y - 22}" width="44" height="44" viewBox="${art.viewBox}" aria-hidden="true">
             <image href="${escapeHtml(art.href)}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" filter="url(#${art.filterId})" />
           </svg>`
         : `<circle class="character-disc" cx="${x}" cy="${y}" r="22" />
+          ${woodTexture}
           <text class="character-abbreviation" x="${x}" y="${y + 5}">${escapeHtml(CHARACTER_ABBREVIATIONS[id] ?? name.slice(0, 2))}</text>`;
       return `<g class="character-token-wrapper token-${escapeHtml(id)} status-${status} ${inspectedCharacterId === id ? 'is-inspected' : ''}" transform="translate(${x} ${y}) scale(${DIGITAL_BOARD_TOKEN_SCALE}) translate(${-x} ${-y})">
         <title>${escapeHtml(name)}</title>
@@ -1326,11 +1330,13 @@ function actionCheckLabel(definition: CharacterDefinition): string {
   return `DC ${definition.dc}`;
 }
 
-function renderHeroTokenBadge(name: string, status: CharacterStatus = 'ready'): string {
+function renderHeroTokenBadge(name: string, instanceId: string, status: CharacterStatus = 'ready'): string {
   const art = characterTokenArt(name, status);
   if (!art) throw new Error(`Missing canonical wooden token art for "${name}".`);
+  const woodTexture = carvedWoodTextureMarkup(name, 2, 2, 40, instanceId);
   return `<svg class="hero-token-badge" viewBox="0 0 44 44" aria-hidden="true">
     <circle cx="22" cy="22" r="20" fill="${art.fill}" stroke="${art.edge}" stroke-width="2" />
+    ${woodTexture}
     <svg x="0" y="0" width="44" height="44" viewBox="${escapeHtml(art.viewBox)}" aria-hidden="true">
       <image href="${escapeHtml(art.href)}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" filter="url(#${escapeHtml(art.filterId)})" />
     </svg>
@@ -1377,7 +1383,7 @@ function renderCharacterStatus(state: GameState): string {
             ${lastClaimant ? `title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" aria-describedby="${claimantDescriptionId}"` : ''}
             aria-label="Select ${escapeHtml(reference.name)}, ${escapeHtml(reference.tier)}. ${escapeHtml(actionLabel)}. Dash DC ${dashDc}. Status ${status}."
           >
-            <span class="hero-roster-token">${renderHeroTokenBadge(reference.name, character.status)}</span>
+            <span class="hero-roster-token">${renderHeroTokenBadge(reference.name, `roster-${id}`, character.status)}</span>
             <span class="hero-roster-copy">
               <span class="hero-roster-name">${escapeHtml(reference.name)}${lastClaimant ? `<span class="last-claimant-roster-badge" aria-hidden="true"><img src="${COIN_PURSE_BADGE_ART}" alt="" /></span>` : ''}</span>
               <span class="hero-roster-tier">${escapeHtml(reference.tier)} · ${escapeHtml(reference.role)}</span>
@@ -1409,7 +1415,7 @@ function renderCharacterInfo(state: GameState): string {
     <div class="hero-notebook-heading">
       <div class="hero-portrait-frame">
         <img class="hero-portrait" src="${escapeHtml(reference.portraitUrl)}" alt="${escapeHtml(`${reference.name} pencil portrait`)}" />
-        ${renderHeroTokenBadge(reference.name)}
+        ${renderHeroTokenBadge(reference.name, `reference-${definition.id}`)}
       </div>
       <div class="hero-notebook-identity">
         <div class="eyebrow">Hero reference</div>

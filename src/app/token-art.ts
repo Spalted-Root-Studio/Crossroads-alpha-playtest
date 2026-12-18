@@ -20,6 +20,10 @@ const TOKEN_NAMES = [
 
 const READY_SHEET = new URL('../../rulebook/laser/crossroads-tokens-ready.svg', import.meta.url).href;
 const EXHAUSTED_SHEET = new URL('../../rulebook/laser/crossroads-tokens-exhausted.svg', import.meta.url).href;
+const CARVED_WOOD_TEXTURE_ART = new URL('./assets/carved-timber-texture.jpg', import.meta.url).href;
+const CARVED_WOOD_TEXTURE_SIZE = 740;
+const CARVED_WOOD_TEXTURE_SEGMENT_COUNT = 4;
+const CARVED_WOOD_TEXTURE_SEGMENT_SIZE = CARVED_WOOD_TEXTURE_SIZE / CARVED_WOOD_TEXTURE_SEGMENT_COUNT;
 export const BLOCKED_POSITION_TOKEN_ART = new URL('./assets/sentinel-block-token.svg', import.meta.url).href;
 export const STACK_CRESTS_ART = new URL('./assets/stack-crests.svg', import.meta.url).href;
 export const COIN_PURSE_BADGE_ART = new URL('./assets/coin-purse-badge.svg', import.meta.url).href;
@@ -60,6 +64,27 @@ const STACK_CREST_IDS: Readonly<Record<string, string>> = {
 
 function svgNumber(value: number): string {
   return Number(value.toFixed(2)).toString();
+}
+
+export function carvedWoodTextureMarkup(
+  name: string,
+  x: number,
+  y: number,
+  size: number,
+  instanceId: string,
+): string {
+  const index = TOKEN_NAMES.indexOf(name as (typeof TOKEN_NAMES)[number]);
+  if (index < 0) throw new Error(`Missing carved timber texture segment for "${name}".`);
+  const segmentX = (index % CARVED_WOOD_TEXTURE_SEGMENT_COUNT) * CARVED_WOOD_TEXTURE_SEGMENT_SIZE;
+  const segmentY = Math.floor(index / CARVED_WOOD_TEXTURE_SEGMENT_COUNT) * CARVED_WOOD_TEXTURE_SEGMENT_SIZE;
+  const clipCenter = CARVED_WOOD_TEXTURE_SEGMENT_SIZE / 2;
+  const clipRadius = CARVED_WOOD_TEXTURE_SEGMENT_SIZE * 0.46;
+  const clipId = `carved-wood-${instanceId.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+
+  return `<svg class="carved-wood-texture" data-wood-crop="${index}" x="${svgNumber(x)}" y="${svgNumber(y)}" width="${svgNumber(size)}" height="${svgNumber(size)}" viewBox="${svgNumber(segmentX)} ${svgNumber(segmentY)} ${svgNumber(CARVED_WOOD_TEXTURE_SEGMENT_SIZE)} ${svgNumber(CARVED_WOOD_TEXTURE_SEGMENT_SIZE)}" preserveAspectRatio="none" overflow="hidden" aria-hidden="true">
+      <defs><clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><circle cx="${svgNumber(segmentX + clipCenter)}" cy="${svgNumber(segmentY + clipCenter)}" r="${svgNumber(clipRadius)}" /></clipPath></defs>
+      <image href="${CARVED_WOOD_TEXTURE_ART}" x="0" y="0" width="${CARVED_WOOD_TEXTURE_SIZE}" height="${CARVED_WOOD_TEXTURE_SIZE}" preserveAspectRatio="none" clip-path="url(#${clipId})" />
+    </svg>`;
 }
 
 export function lastClaimantBoardBadgeMarkup(x: number, y: number): string {
