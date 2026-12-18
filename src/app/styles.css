@@ -669,8 +669,8 @@ select:focus-visible,
 
 .game-layout {
   display: grid;
-  grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(18rem, 21rem) minmax(9rem, 11rem);
-  grid-template-areas: "roster board inspector wells";
+  grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(9rem, 11rem) minmax(18rem, 21rem);
+  grid-template-areas: "roster board wells inspector";
   align-items: start;
   gap: 1rem;
   max-width: 1680px;
@@ -1864,8 +1864,8 @@ select:focus-visible,
     width: 100%;
     min-height: 0;
     flex: 1 1 0;
-    grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(18rem, 21rem) minmax(9rem, 11rem);
-    grid-template-areas: "roster board inspector wells";
+    grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(9rem, 11rem) minmax(18rem, 21rem);
+    grid-template-areas: "roster board wells inspector";
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
     gap: 0.65rem;
