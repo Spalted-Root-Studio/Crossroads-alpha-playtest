@@ -1281,7 +1281,7 @@ function renderPromptDetail(state: GameState, commands: Command[]): string {
         ? commands.filter((command) => command.type === 'placeBarrier').length
         : commands.length;
   const countText = state.phase === 'gameOver' ? '' : `<span class="legal-count">${legalityCount} legal ${legalityCount === 1 ? 'command' : 'commands'}</span>`;
-  return `<section class="turn-prompt card">
+  return `<section class="turn-prompt">
     <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(state.phase)}`}</div>
     <h2 id="turn-prompt" tabindex="-1">${escapeHtml(prompt.title)}</h2>
     <p>${escapeHtml(prompt.detail)}</p>
@@ -1703,8 +1703,7 @@ function renderGame(): string {
   const board = renderBoard(state);
 
   return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
-    <section class="board-column" aria-label="Game board and turn status">
-      ${renderPromptDetail(state, commandsForRender)}
+    <section class="board-column" aria-label="Game board">
       <section class="card board-card" aria-labelledby="board-title">
         <div class="board-heading">
           <div><h3 id="board-title">Game board</h3><p>${state.phase === 'placeCharacters' ? 'Place characters on perimeter points.' : state.phase === 'placeBarriers' ? 'Place only a segment offered by the engine.' : `Current player: ${escapeHtml(currentPlayer)}`}</p></div>
@@ -1714,15 +1713,18 @@ function renderGame(): string {
         <p class="board-help" id="board-instruction" tabindex="-1">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
       </section>
     </section>
+    <section class="turn-controls-panel" aria-label="Turn information and game controls">
+      ${renderPromptDetail(state, commandsForRender)}
+      <section class="controls-card" aria-labelledby="controls-title">
+        <h3 id="controls-title" class="sr-only">Game controls</h3>
+        <div id="phase-controls">${phaseControls}</div>
+      </section>
+    </section>
     <aside class="roster-column" aria-label="Shared character roster">
       ${renderCharacterStatus(state)}
     </aside>
     <aside class="inspector-column" aria-label="Selected Hero details and game information">
       ${renderCharacterInfo(state)}
-      <section class="card controls-card" aria-labelledby="controls-title">
-        <h3 id="controls-title">Game controls</h3>
-        <div id="phase-controls">${phaseControls}</div>
-      </section>
       ${renderDiceTray(state)}
       ${renderStacksAndBarriers(state)}
     </aside>

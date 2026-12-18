@@ -670,7 +670,10 @@ select:focus-visible,
 .game-layout {
   display: grid;
   grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(9rem, 11rem) minmax(18rem, 21rem);
-  grid-template-areas: "roster board wells inspector";
+  grid-template-areas:
+    "roster board wells inspector"
+    "roster turn-controls turn-controls turn-controls";
+  grid-template-rows: auto auto;
   align-items: start;
   gap: 1rem;
   max-width: 1680px;
@@ -702,7 +705,7 @@ select:focus-visible,
   grid-area: board;
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.85rem;
+  gap: 0;
 }
 
 .inspector-column {
@@ -711,6 +714,92 @@ select:focus-visible,
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
+}
+
+.turn-controls-panel {
+  display: grid;
+  grid-area: turn-controls;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(15rem, 0.75fr) minmax(0, 1.8fr);
+  align-items: stretch;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 0.3rem solid var(--table-wood);
+  border-radius: 0.9rem;
+  color: #fff2ca;
+  background: linear-gradient(180deg, #503a28 0%, #332419 100%);
+  box-shadow: 0 3px 0 var(--table-wood-deep), var(--shadow);
+}
+
+.turn-controls-panel > .turn-prompt {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  gap: 0.1rem 0.65rem;
+  padding-right: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid rgb(255 226 148 / 38%);
+}
+
+.turn-controls-panel > .turn-prompt .eyebrow {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  color: #ffe294;
+}
+
+.turn-controls-panel > .turn-prompt h2 {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 0.05rem 0;
+  color: #fff1c8;
+  font-size: clamp(1rem, 1.25vw, 1.3rem);
+  line-height: 1.15;
+}
+
+.turn-controls-panel > .turn-prompt p:not(.provisional-warning) {
+  grid-column: 1;
+  grid-row: 3;
+  margin: 0;
+  color: #f0e2c2;
+  font-size: 0.76rem;
+  line-height: 1.25;
+}
+
+.turn-controls-panel > .turn-prompt .legal-count {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  align-self: center;
+  margin-top: 0;
+}
+
+.turn-controls-panel > .turn-prompt .provisional-warning {
+  grid-column: 1 / -1;
+  grid-row: 4;
+  margin: 0.15rem 0 0;
+}
+
+.turn-controls-panel > .controls-card {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.turn-controls-panel .progress-label {
+  color: #ffe294;
+}
+
+.turn-controls-panel .field-hint,
+.turn-controls-panel .empty-note {
+  color: #eee0bf;
+}
+
+.turn-controls-panel .command-details summary {
+  color: #ffe294;
 }
 
 .card-wells-column {
@@ -736,10 +825,6 @@ select:focus-visible,
 
 .card {
   padding: 1rem;
-}
-
-.turn-prompt {
-  border-left: 5px solid var(--gold);
 }
 
 .turn-prompt h2 {
@@ -1865,8 +1950,10 @@ select:focus-visible,
     min-height: 0;
     flex: 1 1 0;
     grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(9rem, 11rem) minmax(18rem, 21rem);
-    grid-template-areas: "roster board wells inspector";
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas:
+      "roster board wells inspector"
+      "roster turn-controls turn-controls turn-controls";
+    grid-template-rows: minmax(0, 1fr) clamp(8rem, 15vh, 9.5rem);
     align-items: stretch;
     gap: 0.65rem;
     padding-block: 0.65rem;
@@ -1891,11 +1978,9 @@ select:focus-visible,
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column {
     align-content: stretch;
-    grid-template-rows: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "board"
-      "feedback";
-    gap: 0.55rem;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "board";
+    gap: 0;
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .board-card {
@@ -1908,47 +1993,26 @@ select:focus-visible,
     border-width: 0.3rem;
   }
 
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt {
-    grid-area: feedback;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.15rem 0.65rem;
-    padding: 0.55rem 0.75rem;
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel {
+    grid-template-columns: minmax(15rem, 0.75fr) minmax(0, 1.8fr);
+    gap: 0.65rem;
+    padding: 0.5rem 0.65rem;
+    overflow: hidden;
   }
 
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt .eyebrow {
-    grid-column: 1 / -1;
-    grid-row: 1;
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel > .turn-prompt {
+    gap: 0.1rem 0.55rem;
+    padding-right: 0.65rem;
   }
 
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt h2 {
-    grid-column: 1;
-    grid-row: 2;
-    margin: 0.05rem 0;
-    font-size: clamp(1.05rem, 1.35vw, 1.4rem);
-    line-height: 1.15;
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel > .turn-prompt p:not(.provisional-warning) {
+    font-size: 0.75rem;
+    line-height: 1.2;
   }
 
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt p:not(.provisional-warning) {
-    grid-column: 1;
-    grid-row: 3;
-    margin: 0;
-    font-size: 0.8rem;
-    line-height: 1.3;
-  }
-
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt .provisional-warning {
-    grid-column: 1 / -1;
-    grid-row: 4;
-    margin: 0.15rem 0 0;
-  }
-
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt .legal-count {
-    grid-column: 2;
-    grid-row: 2 / span 2;
-    align-self: center;
-    margin-top: 0;
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel > .controls-card {
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .board-viewport {
@@ -1966,6 +2030,30 @@ select:focus-visible,
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .board-card .board-help {
     margin-top: 0.35rem;
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .card-wells-column > .card-wells {
+    display: grid;
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: 0.65rem;
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .card-well-list {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    overflow-y: auto;
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .card-well {
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .card-well-face {
+    min-height: 0;
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column {
@@ -1996,16 +2084,26 @@ select:focus-visible,
     border-width: 0.25rem;
   }
 
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt {
-    gap: 0.1rem 0.5rem;
-    padding: 0.4rem 0.65rem;
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel {
+    gap: 0.45rem;
+    padding: 0.4rem 0.55rem;
   }
 
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt p:not(.provisional-warning) {
-    font-size: 0.75rem;
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel > .turn-prompt {
+    gap: 0.05rem 0.4rem;
+    padding-right: 0.5rem;
   }
 
-  .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .turn-prompt .legal-count {
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel > .turn-prompt h2 {
+    font-size: 1rem;
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel > .turn-prompt p:not(.provisional-warning) {
+    font-size: 0.7rem;
+    line-height: 1.15;
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel > .turn-prompt .legal-count {
     font-size: 0.68rem;
   }
 
@@ -2078,9 +2176,54 @@ select:focus-visible,
 @media (max-width: 1199px) {
   .game-layout {
     grid-template-columns: minmax(0, 1.8fr) minmax(15rem, 0.9fr);
+    grid-template-rows: auto auto auto;
     grid-template-areas:
-      "board roster"
-      "inspector wells";
+      "board wells"
+      "turn-controls turn-controls"
+      "roster inspector";
+  }
+
+  .game-layout > .turn-controls-panel {
+    grid-template-columns: minmax(14rem, 0.75fr) minmax(0, 1.8fr);
+  }
+
+  .game-layout > .board-column,
+  .game-layout > .card-wells-column {
+    min-height: 0;
+    align-self: stretch;
+  }
+
+  .game-layout > .board-column > .board-card {
+    display: grid;
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .game-layout > .board-column .board-viewport {
+    display: grid;
+    min-height: 0;
+    place-items: center;
+  }
+
+  .game-layout > .board-column .board-svg {
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .game-layout > .card-wells-column > .card-wells {
+    display: grid;
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .game-layout > .card-wells-column .card-well-list {
+    min-height: 0;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    overflow-y: auto;
   }
 }
 
@@ -2098,11 +2241,37 @@ select:focus-visible,
 @media (max-width: 900px) {
   .game-layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto;
     grid-template-areas:
       "board"
+      "turn-controls"
       "roster"
       "inspector"
       "wells";
+  }
+
+  .game-layout > .turn-controls-panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.55rem;
+  }
+
+  .turn-controls-panel > .turn-prompt {
+    padding: 0 0 0.5rem;
+    border-right: 0;
+    border-bottom: 1px solid rgb(255 226 148 / 38%);
+  }
+
+  .turn-controls-panel > .controls-card {
+    overflow: visible;
+  }
+
+  .card-wells-column > .card-wells {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .card-well-list {
+    grid-template-rows: none;
   }
 }
 
