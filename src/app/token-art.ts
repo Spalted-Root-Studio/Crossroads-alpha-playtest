@@ -25,6 +25,7 @@ export const STACK_CRESTS_ART = new URL('./assets/stack-crests.svg', import.meta
 export const COIN_PURSE_BADGE_ART = new URL('./assets/coin-purse-badge.svg', import.meta.url).href;
 export const LAST_CLAIMANT_TOOLTIP =
   'Last Claimant: This hero cannot claim again until a different hero claims.';
+export const DIGITAL_BOARD_TOKEN_SCALE = 1.15;
 
 const PHYSICAL_HERO_TOKEN_DIAMETER_MM = 25;
 const PHYSICAL_WARD_OUTER_DIAMETER_MM = 30;
@@ -48,7 +49,8 @@ const BLOCK_TOKEN_VIEWBOX_SIZE = 40;
 // Includes the shared stone SVG's outline stroke.
 const BLOCK_TOKEN_VISIBLE_SIZE_IN_VIEWBOX = 32.4;
 export const BLOCKED_POSITION_TOKEN_DISPLAY_SIZE =
-  (DIGITAL_STACK_MARKER_DIAMETER * BLOCK_TOKEN_VIEWBOX_SIZE) / BLOCK_TOKEN_VISIBLE_SIZE_IN_VIEWBOX;
+  ((DIGITAL_STACK_MARKER_DIAMETER * BLOCK_TOKEN_VIEWBOX_SIZE) / BLOCK_TOKEN_VISIBLE_SIZE_IN_VIEWBOX) *
+  DIGITAL_BOARD_TOKEN_SCALE;
 
 const STACK_CREST_IDS: Readonly<Record<string, string>> = {
   Crown: 'crown',

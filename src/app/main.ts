@@ -30,11 +30,19 @@ import {
   type PlayerSeat,
 } from '../engine';
 import { cardView } from './card-view';
+import { cardWellViews, STACK_NAMES } from './card-wells';
+import {
+  BOARD_EDGE_STROKE_WIDTH,
+  BOARD_INTERSECTION_RADIUS,
+  BOARD_INTERSECTION_STROKE_WIDTH,
+  trimBoardEdgeToIntersectionMarkers,
+} from './board-geometry';
 import { heroReferenceForId, type HeroArchetype, type HeroReference } from './hero-reference';
 import {
   blockedPositionTokenMarkup,
   characterTokenArt,
   COIN_PURSE_BADGE_ART,
+  DIGITAL_BOARD_TOKEN_SCALE,
   DIGITAL_STACK_MARKER_RADIUS,
   LAST_CLAIMANT_TOOLTIP,
   lastClaimantBoardBadgeMarkup,
@@ -129,7 +137,6 @@ const FOCUS_IDENTITY_ATTRIBUTES = [
   'data-action-character',
 ] as const;
 const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = { textSize: 'standard', reducedMotion: false };
-const STACK_NAMES = ['Crown', 'Dragon', 'Tree'];
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
   warrior: 'Wr',
   druid: 'Dr',
@@ -703,7 +710,8 @@ function renderBoard(state: GameState): string {
     const [a, b] = segEnds(segment);
     const [ax, ay] = xy(a);
     const [bx, by] = xy(b);
-    return `<line class="board-edge" data-seg="${escapeHtml(segment)}" x1="${50 + ax * 100}" y1="${50 + ay * 100}" x2="${50 + bx * 100}" y2="${50 + by * 100}" />`;
+    const edge = trimBoardEdgeToIntersectionMarkers(50 + ax * 100, 50 + ay * 100, 50 + bx * 100, 50 + by * 100);
+    return `<line class="board-edge" data-seg="${escapeHtml(segment)}" x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}" stroke-width="${BOARD_EDGE_STROKE_WIDTH}" />`;
   }).join('');
   const barrierLines = [...barriersBySegment.entries()]
     .map(([segment]) => {
@@ -762,7 +770,7 @@ function renderBoard(state: GameState): string {
   const nodeDots = Array.from({ length: 81 }, (_, position) => {
     const x = 50 + (position % 9) * 100;
     const y = 50 + Math.floor(position / 9) * 100;
-    return `<circle class="node-dot" cx="${x}" cy="${y}" r="4" />`;
+    return `<circle class="node-dot" cx="${x}" cy="${y}" r="${BOARD_INTERSECTION_RADIUS}" stroke-width="${BOARD_INTERSECTION_STROKE_WIDTH}" />`;
   }).join('');
   const nodes = Array.from({ length: 81 }, (_, position) => {
     const x = 50 + (position % 9) * 100;
@@ -795,10 +803,12 @@ function renderBoard(state: GameState): string {
           </g>`
         : '';
       return `<g class="stack-marker" data-stack-pos="${position}" role="img" aria-label="${escapeHtml(description)}">
-        <circle class="stack-ring" cx="${x}" cy="${y}" r="${DIGITAL_STACK_MARKER_RADIUS}" />
-        ${stackCrestMarkup(name, x, y)}
-        <circle class="stack-count-dot" cx="${x - 25}" cy="${y - 25}" r="12" />
-        <text class="stack-count" x="${x - 25}" y="${y - 21}">${count}</text>
+        <g class="stack-token-art" transform="translate(${x} ${y}) scale(${DIGITAL_BOARD_TOKEN_SCALE}) translate(${-x} ${-y})">
+          <circle class="stack-ring" cx="${x}" cy="${y}" r="${DIGITAL_STACK_MARKER_RADIUS}" />
+          ${stackCrestMarkup(name, x, y)}
+          <circle class="stack-count-dot" cx="${x - 25}" cy="${y - 25}" r="12" />
+          <text class="stack-count" x="${x - 25}" y="${y - 21}">${count}</text>
+        </g>
         ${face}
       </g>`;
     })
@@ -824,7 +834,7 @@ function renderBoard(state: GameState): string {
           </svg>`
         : `<circle class="character-disc" cx="${x}" cy="${y}" r="22" />
           <text class="character-abbreviation" x="${x}" y="${y + 5}">${escapeHtml(CHARACTER_ABBREVIATIONS[id] ?? name.slice(0, 2))}</text>`;
-      return `<g class="character-token-wrapper token-${escapeHtml(id)} status-${status} ${inspectedCharacterId === id ? 'is-inspected' : ''}">
+      return `<g class="character-token-wrapper token-${escapeHtml(id)} status-${status} ${inspectedCharacterId === id ? 'is-inspected' : ''}" transform="translate(${x} ${y}) scale(${DIGITAL_BOARD_TOKEN_SCALE}) translate(${-x} ${-y})">
         <title>${escapeHtml(name)}</title>
         ${tokenArtwork}
         ${lastClaimant ? lastClaimantBoardBadgeMarkup(x, y) : ''}
@@ -1350,7 +1360,6 @@ function renderCharacterStatus(state: GameState): string {
         const definition = state.config.characters.find((candidate) => candidate.id === id);
         if (!definition) throw new Error(`Missing configured Hero "${id}" in the shared roster.`);
         const reference = heroReferenceForId(id);
-        const position = character.pos === null ? 'not on board' : coordinateLabel(character.pos);
         const status = character.status.toUpperCase();
         const actionLabel = definition.action
           ? `Action ${actionCheckLabel(definition)}`
@@ -1378,7 +1387,6 @@ function renderCharacterStatus(state: GameState): string {
             </span>
             ${lastClaimant ? `<span class="m8-visually-hidden" id="${claimantDescriptionId}">${escapeHtml(LAST_CLAIMANT_TOOLTIP)}</span>` : ''}
           </button>
-          <span class="hero-roster-position">${status} · ${escapeHtml(position)}</span>
         </li>`;
       })
       .join('')}</ul>
@@ -1493,6 +1501,25 @@ function renderStacksAndBarriers(state: GameState): string {
       <span><i class="legend-ward"></i>Ward</span>
       <span><i class="legend-block"></i>Blocked intersection</span>
     </div>
+  </section>`;
+}
+
+function renderCardWells(state: GameState): string {
+  const wells = cardWellViews(state.stacks);
+  return `<section class="card card-wells" aria-labelledby="card-wells-title">
+    <h3 id="card-wells-title">Card wells</h3>
+    <div class="card-well-list">${wells
+      .map((well, index) => `<section class="card-well" aria-labelledby="card-well-title-${index}">
+        <div class="card-well-heading">
+          <span class="card-well-crest" aria-hidden="true">${stackCrestMarkup(well.name, 20, 20)}</span>
+          <h4 id="card-well-title-${index}">${escapeHtml(well.name)}</h4>
+        </div>
+        <div class="card-well-face">
+          ${well.topCard ? renderCardFace(well.topCard) : '<span class="card-well-empty">No cards</span>'}
+        </div>
+        <p class="card-well-count">${well.count} ${well.count === 1 ? 'card' : 'cards'}</p>
+      </section>`)
+      .join('')}</div>
   </section>`;
 }
 
@@ -1698,6 +1725,9 @@ function renderGame(): string {
       </section>
       ${renderDiceTray(state)}
       ${renderStacksAndBarriers(state)}
+    </aside>
+    <aside class="card-wells-column" aria-label="Pictorial card wells">
+      ${renderCardWells(state)}
     </aside>
   </main>`;
 }
