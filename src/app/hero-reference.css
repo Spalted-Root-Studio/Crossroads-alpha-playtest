@@ -43,15 +43,26 @@
 
 .hero-roster-select[aria-pressed='true'] {
   border-width: 2px;
-  outline: 1px solid currentColor;
+  border-color: var(--brass-500);
+  outline: 1px solid var(--brass-700);
   outline-offset: 1px;
+  background: var(--paper-selected);
+}
+
+.hero-roster-select:hover:not([aria-pressed='true']):not(:disabled) {
+  border-color: var(--brass-700);
+  background: var(--paper-hover);
 }
 
 .hero-roster-select:focus-visible,
 .learning-panel button:focus-visible,
-.learning-panel summary:focus-visible,
+.learning-panel summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
 .toolbar [data-learning-action]:focus-visible {
-  outline: 3px solid currentColor;
+  outline: 3px solid var(--focus-on-wood);
   outline-offset: 3px;
 }
 
@@ -158,7 +169,7 @@
   display: block;
   width: 100%;
   aspect-ratio: 4 / 5;
-  border: 1px solid currentColor;
+  border: var(--border-brass);
   border-radius: 0.3rem;
   object-fit: cover;
 }
@@ -269,7 +280,7 @@
 .hero-rules-reminder {
   margin: 0;
   padding-top: 0.65rem;
-  border-top: 1px solid currentColor;
+  border-top: 1px solid var(--paper-separator);
   line-height: 1.45;
 }
 
@@ -292,12 +303,13 @@
 
 .learning-panel-heading h2 {
   margin-block: 0.15rem 0.65rem;
+  font-family: var(--font-display);
 }
 
 .learning-panel-heading > .toolbar-button {
-  border-color: #77877b;
-  color: #2c4035;
-  background: #edf1eb;
+  border-color: var(--paper-edge);
+  color: var(--forest);
+  background: var(--paper-shadow);
 }
 
 .learning-panel-heading > .toolbar-button:hover:not(:disabled) {
@@ -322,8 +334,9 @@
   gap: 0.65rem;
   margin: 0;
   padding: 0.8rem;
-  border: 1px solid var(--paper-edge);
-  border-radius: 0.65rem;
+  border: var(--border-parchment);
+  border-radius: var(--radius-3);
+  background: rgb(255 255 255 / 12%);
 }
 
 .settings-group legend,
@@ -344,10 +357,10 @@
 .setting-field select {
   min-height: var(--minimum-target-size);
   padding: 0.45rem 0.6rem;
-  border: 1px solid #77877b;
-  border-radius: 0.5rem;
+  border: var(--border-parchment);
+  border-radius: var(--radius-2);
   color: var(--ink);
-  background: var(--paper);
+  background: var(--paper-input);
 }
 
 .setting-checkbox {
@@ -366,9 +379,9 @@
 
 .settings-setup-button {
   justify-self: start;
-  border-color: #77877b;
-  color: #2c4035;
-  background: #edf1eb;
+  border-color: var(--paper-edge);
+  color: var(--forest);
+  background: var(--paper-shadow);
 }
 
 .learning-steps {
@@ -400,7 +413,7 @@
 .rules-reference-details {
   margin-top: 0.6rem;
   padding-top: 0.5rem;
-  border-top: 1px solid currentColor;
+  border-top: 1px solid var(--paper-separator);
 }
 
 .rules-reference-details summary {
@@ -411,7 +424,7 @@
 .recent-rolls {
   margin-top: 0.65rem;
   padding-top: 0.55rem;
-  border-top: 1px solid #e6deca;
+  border-top: 1px solid var(--paper-separator);
 }
 
 .recent-rolls h4 {
@@ -474,14 +487,14 @@
 }
 
 .replay-step-controls .toolbar-button {
-  border-color: #77877b;
-  color: #294d3a;
-  background: #f7faf6;
+  border-color: var(--paper-edge);
+  color: var(--forest);
+  background: var(--paper-input);
 }
 
 .replay-step-controls .toolbar-button:disabled {
-  color: #737d75;
-  background: #eeefea;
+  color: var(--disabled-ink);
+  background: var(--disabled-surface);
 }
 
 .history-command-list {
@@ -499,21 +512,21 @@
   width: 100%;
   gap: 0.25rem;
   padding: 0.55rem 0.65rem;
-  border: 1px solid #d6d3c7;
-  border-radius: 0.45rem;
-  color: #35443a;
-  background: #fffefa;
+  border: var(--border-parchment);
+  border-radius: var(--radius-2);
+  color: var(--ink);
+  background: var(--paper-input);
   text-align: left;
   cursor: pointer;
 }
 
-.history-step button:hover {
-  background: #f4f1e7;
+.history-step button:hover:not(:disabled) {
+  background: var(--paper-hover);
 }
 
 .history-step.is-current button {
-  border-inline-start: 4px solid var(--gold);
-  background: #fff6db;
+  border-inline-start: 4px solid var(--brass-500);
+  background: var(--paper-selected);
 }
 
 .history-step strong {
