@@ -98,6 +98,7 @@ type CharacterDefinition = GameConfig['characters'][number];
 interface DisplayPreferences {
   textSize: 'standard' | 'large';
   reducedMotion: boolean;
+  showStacksAndBarriers: boolean;
 }
 type BalanceProfileRunPhase = 'idle' | 'running' | 'cancelling' | 'cancelled' | 'complete' | 'error';
 interface CompletedBalanceProfile {
@@ -137,7 +138,11 @@ const FOCUS_IDENTITY_ATTRIBUTES = [
   'data-copy-character',
   'data-action-character',
 ] as const;
-const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = { textSize: 'standard', reducedMotion: false };
+const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
+  textSize: 'standard',
+  reducedMotion: false,
+  showStacksAndBarriers: false,
+};
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
   warrior: 'Wr',
   druid: 'Dr',
@@ -176,6 +181,7 @@ let selectedBoardMode: BoardMode = 'move';
 let selectedActionCharacterId: string | null = null;
 let selectedCopyCharacterId: string | null = null;
 let inspectedCharacterId: string | null = null;
+let boardActivatedCharacterId: string | null = null;
 let manualRollValue = '10';
 let boardPositionsForRender = new Map<Pos, BoardSelection>();
 let boardSegmentsForRender = new Map<string, Extract<BoardSelection, { kind: 'command' }>>();
@@ -229,7 +235,13 @@ function loadDisplayPreferences(): DisplayPreferences {
   ) {
     throw new Error('Saved display preferences have an unsupported format.');
   }
-  return { textSize: value.textSize, reducedMotion: value.reducedMotion };
+  const showStacksAndBarriers = 'showStacksAndBarriers' in value
+    ? value.showStacksAndBarriers
+    : DEFAULT_DISPLAY_PREFERENCES.showStacksAndBarriers;
+  if (typeof showStacksAndBarriers !== 'boolean') {
+    throw new Error('Saved display preferences have an unsupported format.');
+  }
+  return { textSize: value.textSize, reducedMotion: value.reducedMotion, showStacksAndBarriers };
 }
 
 function applyDisplayPreferences(): void {
@@ -841,7 +853,6 @@ function renderBoard(state: GameState): string {
         <title>${escapeHtml(name)}</title>
         ${tokenArtwork}
         ${lastClaimant ? lastClaimantBoardBadgeMarkup(x, y) : ''}
-        <circle class="status-dot" cx="${x + 17}" cy="${y - 17}" r="9" />
         <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" ${lastClaimant ? `aria-describedby="${claimantDescriptionId}"` : ''} aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22">
           ${lastClaimant ? `<title id="${claimantDescriptionId}">${escapeHtml(LAST_CLAIMANT_TOOLTIP)}</title>` : ''}
         </circle>
@@ -1731,7 +1742,7 @@ function renderGame(): string {
     <aside class="inspector-column" aria-label="Selected Hero details and game information">
       ${renderCharacterInfo(state)}
       ${renderDiceTray(state)}
-      ${renderStacksAndBarriers(state)}
+      ${displayPreferences.showStacksAndBarriers ? renderStacksAndBarriers(state) : ''}
     </aside>
     <aside class="card-wells-column" aria-label="Pictorial card wells">
       ${renderCardWells(state)}
@@ -2002,6 +2013,10 @@ function renderSettingsContent(): string {
       <label class="setting-checkbox" for="settings-reduced-motion">
         <input id="settings-reduced-motion" type="checkbox" ${displayPreferences.reducedMotion ? 'checked' : ''} />
         <span>Reduce interface motion</span>
+      </label>
+      <label class="setting-checkbox" for="settings-show-stacks-and-barriers">
+        <input id="settings-show-stacks-and-barriers" type="checkbox" ${displayPreferences.showStacksAndBarriers ? 'checked' : ''} />
+        <span>Show Stacks &amp; barriers panel</span>
       </label>
     </fieldset>
     <section class="settings-group" aria-labelledby="setup-preferences-title">
@@ -2332,6 +2347,7 @@ function resetBoardSelection(): void {
   selectedBoardMode = 'move';
   selectedActionCharacterId = null;
   selectedCopyCharacterId = null;
+  boardActivatedCharacterId = null;
   manualRollValue = '10';
 }
 
@@ -2601,7 +2617,15 @@ function seekReplayCursor(cursor: number, focus: string): void {
 
 function chooseBoardSelection(selection: BoardSelection): void {
   if (selection.kind === 'command') {
+    const activatedCharacterId = selection.command.type === 'activate' ? selection.command.characterId : null;
     performCommand(selection.command);
+    if (
+      activatedCharacterId &&
+      session?.state.phase === 'activation' &&
+      session.state.activation?.characterId === activatedCharacterId
+    ) {
+      boardActivatedCharacterId = activatedCharacterId;
+    }
   } else if (selection.kind === 'copy-character') {
     selectedCopyCharacterId = selection.characterId;
     selectedActionCharacterId = null;
@@ -2612,6 +2636,25 @@ function chooseBoardSelection(selection: BoardSelection): void {
     inspectedCharacterId = selection.characterId;
     render({ focus: BOARD_FOCUS });
   }
+}
+
+function undoBoardActivation(characterId: string): boolean {
+  if (
+    !session ||
+    boardActivatedCharacterId !== characterId ||
+    session.state.phase !== 'activation' ||
+    session.state.activation?.characterId !== characterId
+  ) {
+    return false;
+  }
+  const lastCommand = session.commands[session.cursor - 1];
+  if (lastCommand?.type !== 'activate' || lastCommand.characterId !== characterId) return false;
+
+  session = undoSession(session);
+  feedback = null;
+  resetBoardSelection();
+  render({ focus: BOARD_FOCUS });
+  return true;
 }
 
 async function importReplayFile(input: HTMLInputElement): Promise<void> {
@@ -2661,6 +2704,13 @@ app.addEventListener('change', (event) => {
     updateDisplayPreferences(
       { ...displayPreferences, reducedMotion: (target as HTMLInputElement).checked },
       '#settings-reduced-motion',
+    );
+    return;
+  }
+  if (target.id === 'settings-show-stacks-and-barriers') {
+    updateDisplayPreferences(
+      { ...displayPreferences, showStacksAndBarriers: (target as HTMLInputElement).checked },
+      '#settings-show-stacks-and-barriers',
     );
     return;
   }
@@ -2780,7 +2830,15 @@ app.addEventListener('click', (event) => {
   }
   const boardPosition = target.closest<SVGElement>('[data-board-pos]');
   if (boardPosition?.dataset.boardPos !== undefined) {
-    const selection = boardPositionsForRender.get(Number(boardPosition.dataset.boardPos));
+    const position = Number(boardPosition.dataset.boardPos);
+    if (
+      boardActivatedCharacterId &&
+      session?.state.characters[boardActivatedCharacterId]?.pos === position &&
+      undoBoardActivation(boardActivatedCharacterId)
+    ) {
+      return;
+    }
+    const selection = boardPositionsForRender.get(position);
     if (selection) chooseBoardSelection(selection);
     return;
   }
@@ -2793,6 +2851,7 @@ app.addEventListener('click', (event) => {
   const inspection = target.closest<Element>('[data-inspect-character]');
   const inspectedId = inspection?.getAttribute('data-inspect-character');
   if (inspectedId && session?.state.characters[inspectedId]) {
+    if (undoBoardActivation(inspectedId)) return;
     inspectedCharacterId = inspectedId;
     announceSelectedHero(session.state, inspectedId);
     const focusTarget = inspection?.classList.contains('hero-roster-select')

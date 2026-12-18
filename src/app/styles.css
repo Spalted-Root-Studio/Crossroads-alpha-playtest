@@ -1429,12 +1429,6 @@ summary:focus-visible,
   pointer-events: none;
 }
 
-.status-dot {
-  fill: var(--paper-highlight);
-  stroke: var(--ink);
-  stroke-width: 1.5;
-}
-
 .board-help {
   margin: 0.55rem 0 0;
   color: var(--muted);
@@ -2247,6 +2241,11 @@ summary:focus-visible,
     gap: 0;
   }
 
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .card-wells-column {
+    align-content: stretch;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
   .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .board-card {
     display: grid;
     height: 100%;
@@ -2322,6 +2321,18 @@ summary:focus-visible,
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column {
     gap: 0.55rem;
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column:not(:has(> .pieces-card)) {
+    align-content: stretch;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column:not(:has(> .pieces-card)) > .character-info-card,
+  .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column:not(:has(> .pieces-card)) > .dice-tray {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column > .card {
@@ -2453,8 +2464,11 @@ summary:focus-visible,
 
   .game-layout > .board-column,
   .game-layout > .card-wells-column {
+    height: clamp(28rem, 76vw, 46rem);
     min-height: 0;
     align-self: stretch;
+    align-content: stretch;
+    grid-template-rows: minmax(0, 1fr);
   }
 
   .game-layout > .board-column > .board-card {
@@ -2524,6 +2538,11 @@ summary:focus-visible,
       "roster"
       "inspector"
       "wells";
+  }
+
+  .game-layout > .board-column,
+  .game-layout > .card-wells-column {
+    height: clamp(24rem, 100vw, 46rem);
   }
 
   .game-layout > .turn-controls-panel {
