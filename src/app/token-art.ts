@@ -22,6 +22,9 @@ const READY_SHEET = new URL('../../rulebook/laser/crossroads-tokens-ready.svg', 
 const EXHAUSTED_SHEET = new URL('../../rulebook/laser/crossroads-tokens-exhausted.svg', import.meta.url).href;
 export const BLOCKED_POSITION_TOKEN_ART = new URL('./assets/sentinel-block-token.svg', import.meta.url).href;
 export const STACK_CRESTS_ART = new URL('./assets/stack-crests.svg', import.meta.url).href;
+export const COIN_PURSE_BADGE_ART = new URL('./assets/coin-purse-badge.svg', import.meta.url).href;
+export const LAST_CLAIMANT_TOOLTIP =
+  'Last Claimant: This hero cannot claim again until a different hero claims.';
 
 const PHYSICAL_HERO_TOKEN_DIAMETER_MM = 25;
 const PHYSICAL_WARD_OUTER_DIAMETER_MM = 30;
@@ -55,6 +58,14 @@ const STACK_CREST_IDS: Readonly<Record<string, string>> = {
 
 function svgNumber(value: number): string {
   return Number(value.toFixed(2)).toString();
+}
+
+export function lastClaimantBoardBadgeMarkup(x: number, y: number): string {
+  const offsetX = 35;
+  const offsetY = -13;
+  const size = 16;
+  const halfSize = size / 2;
+  return `<image class="last-claimant-board-badge" href="${COIN_PURSE_BADGE_ART}" x="${svgNumber(x + offsetX - halfSize)}" y="${svgNumber(y + offsetY - halfSize)}" width="${size}" height="${size}" role="img" aria-label="${LAST_CLAIMANT_TOOLTIP}" title="${LAST_CLAIMANT_TOOLTIP}" />`;
 }
 
 export function wardRingMarkup(x: number, y: number): string {

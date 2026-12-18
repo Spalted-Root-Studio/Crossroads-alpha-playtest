@@ -74,7 +74,24 @@
 }
 
 .hero-roster-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
   font-weight: 700;
+}
+
+.last-claimant-roster-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.last-claimant-roster-badge img {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .hero-roster-tier,
@@ -185,6 +202,28 @@
 .hero-role-label {
   margin-top: 0.35rem;
   font-weight: 500;
+}
+
+.selected-hero-last-claimant {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 0.35rem;
+  padding: 0.15rem 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.035em;
+}
+
+.selected-hero-last-claimant img {
+  display: block;
+  flex: 0 0 auto;
+  width: 1.45rem;
+  height: 1.45rem;
 }
 
 .hero-category-row {

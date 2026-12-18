@@ -34,7 +34,10 @@ import { heroReferenceForId, type HeroArchetype, type HeroReference } from './he
 import {
   blockedPositionTokenMarkup,
   characterTokenArt,
+  COIN_PURSE_BADGE_ART,
   DIGITAL_STACK_MARKER_RADIUS,
+  LAST_CLAIMANT_TOOLTIP,
+  lastClaimantBoardBadgeMarkup,
   stackCrestMarkup,
   wardRingMarkup,
 } from './token-art';
@@ -795,6 +798,8 @@ function renderBoard(state: GameState): string {
       const status = character.status;
       const statusMark = status === 'ready' ? 'R' : status === 'exhausted' ? 'E' : '×';
       const label = `View ${name} details, ${status}, at ${coordinateLabel(character.pos)}`;
+      const lastClaimant = state.lastClaimingCharacterId === id;
+      const claimantDescriptionId = `last-claimant-board-tooltip-${id}`;
       const art = characterTokenArt(name, status);
       const tokenArtwork = art
         ? `<circle class="character-token-backdrop" cx="${x}" cy="${y}" r="22" fill="${art.fill}" stroke="${art.edge}" stroke-width="2" />
@@ -806,9 +811,12 @@ function renderBoard(state: GameState): string {
       return `<g class="character-token-wrapper token-${escapeHtml(id)} status-${status} ${inspectedCharacterId === id ? 'is-inspected' : ''}">
         <title>${escapeHtml(name)}</title>
         ${tokenArtwork}
+        ${lastClaimant ? lastClaimantBoardBadgeMarkup(x, y) : ''}
         <circle class="status-dot" cx="${x + 17}" cy="${y - 17}" r="9" />
         <text class="status-mark" x="${x + 17}" y="${y - 14}">${statusMark}</text>
-        <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22" />
+        <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" ${lastClaimant ? `aria-describedby="${claimantDescriptionId}"` : ''} aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22">
+          ${lastClaimant ? `<title id="${claimantDescriptionId}">${escapeHtml(LAST_CLAIMANT_TOOLTIP)}</title>` : ''}
+        </circle>
       </g>`;
     })
     .join('');
@@ -1332,6 +1340,8 @@ function renderCharacterStatus(state: GameState): string {
           ? `Action ${actionCheckLabel(definition)}`
           : `Passive ${reference.ability}`;
         const dashDc = dashDifficultyClass(state, id);
+        const lastClaimant = state.lastClaimingCharacterId === id;
+        const claimantDescriptionId = `last-claimant-roster-tooltip-${id}`;
         return `<li class="hero-roster-item status-${character.status} hero-tier-${reference.tier.toLowerCase()}">
           <button
             type="button"
@@ -1339,16 +1349,18 @@ function renderCharacterStatus(state: GameState): string {
             id="hero-roster-${escapeHtml(id)}"
             data-inspect-character="${escapeHtml(id)}"
             aria-pressed="${inspectedCharacterId === id}"
+            ${lastClaimant ? `title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" aria-describedby="${claimantDescriptionId}"` : ''}
             aria-label="Select ${escapeHtml(reference.name)}, ${escapeHtml(reference.tier)}. ${escapeHtml(actionLabel)}. Dash DC ${dashDc}. Status ${status}."
           >
             <span class="hero-roster-token">${renderHeroTokenBadge(reference.name, character.status)}</span>
             <span class="hero-roster-copy">
-              <span class="hero-roster-name">${escapeHtml(reference.name)}</span>
+              <span class="hero-roster-name">${escapeHtml(reference.name)}${lastClaimant ? `<span class="last-claimant-roster-badge" aria-hidden="true"><img src="${COIN_PURSE_BADGE_ART}" alt="" /></span>` : ''}</span>
               <span class="hero-roster-tier">${escapeHtml(reference.tier)} · ${escapeHtml(reference.role)}</span>
               <span class="hero-roster-check">${escapeHtml(actionLabel)}</span>
               <span class="hero-roster-check">Dash DC ${dashDc}</span>
               <span class="hero-status-label" aria-label="Status: ${status}">${status}</span>
             </span>
+            ${lastClaimant ? `<span class="m8-visually-hidden" id="${claimantDescriptionId}">${escapeHtml(LAST_CLAIMANT_TOOLTIP)}</span>` : ''}
           </button>
           <span class="hero-roster-position">${status} · ${escapeHtml(position)}</span>
         </li>`;
@@ -1368,6 +1380,7 @@ function renderCharacterInfo(state: GameState): string {
   const character = state.characters[definition.id];
   const position = character?.pos === null || character?.pos === undefined ? 'not on board' : coordinateLabel(character.pos);
   const status = character?.status ?? 'unknown';
+  const lastClaimant = state.lastClaimingCharacterId === definition.id;
   return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}" id="character-info" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
     <div class="hero-notebook-heading">
       <div class="hero-portrait-frame">
@@ -1377,6 +1390,7 @@ function renderCharacterInfo(state: GameState): string {
       <div class="hero-notebook-identity">
         <div class="eyebrow">Hero reference</div>
         <h3 id="character-info-title">${escapeHtml(reference.name)}</h3>
+        ${lastClaimant ? `<span class="selected-hero-last-claimant" role="img" aria-label="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}"><img src="${COIN_PURSE_BADGE_ART}" alt="" aria-hidden="true" /><span aria-hidden="true">LAST CLAIMANT</span></span>` : ''}
         <span class="hero-tier-label">${escapeHtml(reference.tier)}</span>
         <span class="hero-role-label">Role: ${escapeHtml(reference.role)}</span>
       </div>

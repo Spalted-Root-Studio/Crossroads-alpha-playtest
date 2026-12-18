@@ -945,6 +945,11 @@ select:focus-visible,
   overflow: hidden;
 }
 
+.last-claimant-board-badge {
+  cursor: help;
+  pointer-events: all;
+}
+
 .character-disc {
   fill: #52746a;
   stroke: #fffefa;
