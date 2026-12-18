@@ -205,10 +205,18 @@ function beginMerchantTrade(draft: GameState, merchantId: string, stackPos: Pos)
   draft.phase = 'trade';
 }
 
+function canClaimAtActivationStart(state: GameState, characterId: string): boolean {
+  const activationSnapshot = state.activation?.snapshot;
+  return activationSnapshot !== undefined && activationSnapshot.lastClaimingCharacterId !== characterId;
+}
+
+export function recordSuccessfulClaim(draft: GameState, characterId: string): void {
+  draft.lastClaimingCharacterId = characterId;
+}
+
 /**
- * Rulebook §Claiming Cards: a character finishing a movement on a stack it did not start
- * that movement on claims the top card for the current player (confirmed: per movement,
- * so returning to the same stack later in one activation claims again).
+ * Rulebook §Claiming Cards: a Hero finishing an individual movement on a stack it did not start
+ * that movement on claims the top card for the current player if it was eligible at activation start.
  */
 export type MovementKind = 'normal' | 'dash' | 'bonus' | 'ability';
 
@@ -223,7 +231,8 @@ export function finishMovement(
   const c = draft.characters[characterId]!;
   c.pos = to;
   const stack = stackAt(draft, to);
-  const claimOpportunity = from !== to && (stack?.cards.length ?? 0) > 0;
+  const stackClaimOpportunity = from !== to && (stack?.cards.length ?? 0) > 0;
+  const claimOpportunity = stackClaimOpportunity && canClaimAtActivationStart(draft, characterId);
   log(draft, 'move', `${charName(draft, characterId)} moves ${from} → ${to}`, {
     characterId,
     from,
@@ -231,7 +240,14 @@ export function finishMovement(
     claimOpportunity,
     movementKind,
   });
-  if (!claimOpportunity || !stack) return;
+  if (!stackClaimOpportunity || !stack) return;
+  if (!claimOpportunity) {
+    const blockedText = draft.activation
+      ? `${charName(draft, characterId)} cannot claim this activation; it was the Last Claimant when the activation began`
+      : `${charName(draft, characterId)} cannot claim outside an activation`;
+    log(draft, 'claimBlocked', blockedText, { characterId });
+    return;
+  }
   if (hasPassive(draft, characterId, 'trade') || hasPassive(draft, characterId, 'bargain')) {
     beginMerchantTrade(draft, characterId, to);
     return;
@@ -240,6 +256,7 @@ export function finishMovement(
   const player = draft.players[draft.currentPlayer]!;
   player.score += cardPoints(card);
   player.claimed.push(card);
+  recordSuccessfulClaim(draft, characterId);
   log(draft, 'claim', `${player.name} claims ${cardLabel(card)} (${cardPoints(card)}) with ${charName(draft, characterId)}`, {
     characterId,
     card,
@@ -339,6 +356,7 @@ export function takeSnapshot(state: GameState): Snapshot {
     wards: state.wards,
     blockedPositions: state.blockedPositions,
     players: state.players,
+    lastClaimingCharacterId: state.lastClaimingCharacterId,
     discard: state.discard,
     restoreExclusions: state.restoreExclusions,
     restReservations: state.restReservations,
@@ -355,6 +373,7 @@ export function restoreSnapshot(draft: GameState, snap: Snapshot): void {
   draft.wards = s.wards;
   draft.blockedPositions = s.blockedPositions;
   draft.players = s.players;
+  draft.lastClaimingCharacterId = s.lastClaimingCharacterId;
   draft.discard = s.discard;
   draft.restoreExclusions = s.restoreExclusions;
   draft.restReservations = s.restReservations;

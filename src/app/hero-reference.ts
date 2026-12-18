@@ -57,7 +57,7 @@ export const HERO_REFERENCE_CARDS: readonly HeroReference[] = [
     dc: 'DC 10',
     ability: 'Inspire / Encore',
     reminder:
-      'Inspire: move another ready Hero one normal movement; it remains ready and does not use an ability. Encore: move an exhausted Hero one normal movement; it remains exhausted. Either Hero may claim for you.',
+      'Inspire: move another ready Hero one normal movement; it remains ready and does not use an ability. Encore: move an exhausted Hero one normal movement; it remains exhausted. Either Hero may claim for you if eligible; the Hero that claims becomes Last Claimant, not the Bard.',
     portraitFile: 'bard.jpg',
     portraitSource: 'art/pencil/bard.jpg',
     portraitUrl: new URL('./assets/hero-portraits/bard.jpg', import.meta.url).href,

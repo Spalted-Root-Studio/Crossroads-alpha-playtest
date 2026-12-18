@@ -1959,7 +1959,7 @@ function renderLearningPanel(): string {
     replay: { title: 'Replay', eyebrow: 'Browse deterministic command history' },
     history: { title: 'History', eyebrow: 'Events and command cursor' },
     balance: { title: 'Balance profiles', eyebrow: 'Local M11 screening runs' },
-    'baseline-regression': { title: 'Baseline regression', eyebrow: 'Rulebook page 8 game formats' },
+    'baseline-regression': { title: 'Baseline regression', eyebrow: 'Rulebook page 9 game formats' },
     settings: { title: 'Settings', eyebrow: 'Local display preferences and game setup' },
   };
   const { title, eyebrow } = details[activeLearningPanel];

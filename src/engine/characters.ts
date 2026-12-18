@@ -53,7 +53,7 @@ export const ACTION_REFERENCE: Readonly<Record<string, AbilityReference>> = {
   inspire: {
     name: 'Inspire / Encore',
     description:
-      'Choose a ready Hero to move with Inspire or an exhausted Hero to move with Encore. Each moves one normal movement and remains in its current status; either may claim for the active player.',
+      'Choose a ready Hero to move with Inspire or an exhausted Hero to move with Encore. Each moves one normal movement and remains in its current status; the moved Hero may claim if eligible and becomes Last Claimant if it scores a card.',
   },
   revive: {
     name: 'Revive',

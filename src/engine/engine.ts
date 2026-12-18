@@ -26,6 +26,7 @@ import {
   normalMoveDestinations,
   restoreSnapshot,
   restrainedByPaladin,
+  recordSuccessfulClaim,
   stackAt,
   setupRoutesOk,
   takeSnapshot,
@@ -207,6 +208,7 @@ export function createGame(config: GameConfig): GameState {
     rng: config.seed >>> 0,
     phase: awaitingPlayerSelection ? 'selectCharacters' : 'placeCharacters',
     players: config.players.map((name) => ({ name, score: 0, claimed: [] })),
+    lastClaimingCharacterId: null,
     currentPlayer: 0,
     turn: 0,
     setupPlayer: 0,
@@ -640,6 +642,7 @@ function completeTrade(draft: GameState, cmd: Extract<Command, { type: 'merchant
   const player = draft.players[draft.currentPlayer]!;
   player.score += cardPoints(kept);
   player.claimed.push(kept);
+  recordSuccessfulClaim(draft, pending.merchantId);
   log(draft, 'trade', `${charName(draft, pending.merchantId)} keeps ${cardLabel(kept)}`, {
     characterId: pending.merchantId,
     stackPos: pending.stackPos,
@@ -680,6 +683,7 @@ function completeBargain(draft: GameState, cmd: Extract<Command, { type: 'mercha
   const player = draft.players[draft.currentPlayer]!;
   player.score += cardPoints(kept);
   player.claimed.push(kept);
+  recordSuccessfulClaim(draft, pending.merchantId);
   log(draft, 'trade', `${charName(draft, pending.merchantId)} bargains for ${cardLabel(kept)}`, {
     characterId: pending.merchantId,
     stackPos: pending.stackPos,

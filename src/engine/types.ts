@@ -107,6 +107,7 @@ export interface Snapshot {
   wards: Ward[];
   blockedPositions: BlockedPosition[];
   players: PlayerState[];
+  lastClaimingCharacterId: string | null;
   discard: Card[];
   restoreExclusions: string[];
   restReservations: RestReservation[];
@@ -187,6 +188,8 @@ export interface GameState {
   rng: number;
   phase: Phase;
   players: PlayerState[];
+  /** Hero that most recently scored a card, regardless of which player took the turn. */
+  lastClaimingCharacterId: string | null;
   currentPlayer: number;
   /** 1-based turn counter; 0 during setup. */
   turn: number;

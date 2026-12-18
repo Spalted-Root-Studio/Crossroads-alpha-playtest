@@ -137,7 +137,7 @@ export const BASELINE_REGRESSION_PROFILES: readonly BalanceValidationProfile[] =
   profile(
     'rulebook-fast-2p-6-heroes-stack5',
     'Fast Game',
-    'Rulebook page 8: two players, six shared Heroes, five cards per stack; Mixed pool and seeded setup.',
+    'Rulebook page 9: two players, six shared Heroes, five cards per stack; Mixed pool and seeded setup.',
     {
       players: 2,
       strategies: ['planAhead', 'planAhead'],
@@ -149,7 +149,7 @@ export const BASELINE_REGRESSION_PROFILES: readonly BalanceValidationProfile[] =
   profile(
     'rulebook-standard-4p-9-heroes-stack10',
     'Standard Game',
-    'Rulebook page 8: four players, nine shared Heroes, ten cards per stack; Mixed pool and seeded setup.',
+    'Rulebook page 9: four players, nine shared Heroes, ten cards per stack; Mixed pool and seeded setup.',
     {
       players: 4,
       strategies: ['planAhead', 'planAhead', 'planAhead', 'planAhead'],
@@ -161,7 +161,7 @@ export const BASELINE_REGRESSION_PROFILES: readonly BalanceValidationProfile[] =
   profile(
     'rulebook-epic-6p-12-heroes-stack15',
     'Epic Game',
-    'Rulebook page 8: six players, twelve shared Heroes, fifteen cards per stack; Mixed pool and seeded setup.',
+    'Rulebook page 9: six players, twelve shared Heroes, fifteen cards per stack; Mixed pool and seeded setup.',
     {
       players: 6,
       strategies: ['planAhead', 'planAhead', 'planAhead', 'planAhead', 'planAhead', 'planAhead'],

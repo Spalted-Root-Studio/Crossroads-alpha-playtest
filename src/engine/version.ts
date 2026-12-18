@@ -2,16 +2,16 @@
 export const RULEBOOK = {
   path: 'rulebook/src/crossroads.html',
   /** Last commit touching the rulebook source. */
-  commit: '9d90fe90616bfa897b62cd9c1e5b0f78fb4beef3',
+  commit: '897b5340c6348d85d7710c10e15f267022516612',
   /** Git blob hash of the current rulebook source. */
-  blob: '736b7ce09cae0ebc1727779db0d9515f81e7ad63',
+  blob: '8cc1e1bdfc8cac0ad0d0b5d82a58c316d07adc74',
 } as const;
 
-export const ENGINE_VERSION = '0.13.0';
+export const ENGINE_VERSION = '0.14.0';
 
 export const PLAYTEST_RULESET = {
   id: 'crossroads-digital-playtest',
-  version: '0.13.0-experimental.1',
+  version: '0.14.0-experimental.1',
   scope: 'experimental-playtest',
   amendments: [
     {
@@ -36,7 +36,7 @@ export const PLAYTEST_RULESET = {
     {
       id: 'hero-ability-alternatives',
       description:
-        'Bard may Inspire a ready Hero or Encore an exhausted Hero, both for one normal movement without changing the target’s status. Rogue Deceive may Conceal a top card or Pilfer it onto another stack. Merchant chooses Trade or Bargain on each claim; Bargain reveals up to two, scores one, and discards the other.',
+        'Bard may Inspire a ready Hero or Encore an exhausted Hero for one normal movement without changing status; if the moved Hero claims, it—not the Bard—becomes Last Claimant. Rogue Deceive may Conceal a top card or Pilfer it onto another stack. Merchant chooses Trade or Bargain on each claim; Bargain reveals up to two, scores one, and discards the other.',
     },
     {
       id: 'sorcerer-teleport-dc-14',
@@ -71,6 +71,11 @@ export const PLAYTEST_RULESET = {
       id: 'alternating-team-matches',
       description:
         'Four- and six-player team matches alternate seats between Team A (players 1, 3, 5) and Team B (players 2, 4, 6). Teammates play normally and combine claimed cards for one team score.',
+    },
+    {
+      id: 'last-claimant',
+      description:
+        'A Hero that scores a card becomes the Last Claimant and cannot claim in a later activation until a different Hero successfully claims. Eligibility is fixed at activation start, allowing multiple claims that activation, including on a natural-20 bonus move; this follows Hero identity across players and returns.',
     },
   ],
 } as const;
