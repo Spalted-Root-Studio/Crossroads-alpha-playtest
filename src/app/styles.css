@@ -1,3 +1,10 @@
+@font-face {
+  font-family: "Cinzel";
+  src: url("./assets/Cinzel.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -95,42 +102,61 @@ select:focus-visible,
   box-shadow: 0 3px 14px rgb(20 35 27 / 15%);
 }
 
-.playtest-amendment-notice {
-  padding: 0.7rem clamp(1rem, 3vw, 2.5rem);
-  border-bottom: 1px solid var(--paper-edge);
-  color: var(--ink);
-  background: #fff8e8;
-  font-size: 0.88rem;
-  line-height: 1.45;
-}
-
-.playtest-amendment-notice p {
-  margin: 0;
-}
-
 .brand {
   display: flex;
   align-items: center;
-  gap: 0.8rem;
   flex: 0 0 auto;
-}
-
-.brand-mark {
-  display: grid;
-  width: 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  border: 1px solid rgb(255 255 255 / 55%);
-  border-radius: 50%;
-  color: #f1d38f;
-  font-size: 1.4rem;
 }
 
 .brand h1 {
   margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.45rem;
-  letter-spacing: 0.04em;
+  font-family: "Cinzel", Georgia, "Times New Roman", serif;
+  font-size: clamp(1.25rem, 2.2vw, 1.7rem);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.015em;
+  white-space: nowrap;
+  position: relative;
+  background-image:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='500' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.035' numOctaves='5' seed='7'/><feColorMatrix values='0 0 0 0 .30  0 0 0 0 .17  0 0 0 0 .03  0 0 0 1.9 -.7'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.6' numOctaves='2' seed='3'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 .93  0 0 0 0 .7  0 0 0 2.2 -1.15'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"),
+    linear-gradient(to bottom, #fff0b8 0%, #e8bd5a 24%, #b07a24 50%, #e6bd62 72%, #7e5216 100%);
+  background-size: 500px 200px, 400px 200px, 100% 100%;
+  background-clip: text;
+  color: #e8bd5a;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter:
+    drop-shadow(0 0.3px 0 #f6dc8e)
+    drop-shadow(0 1px 0 #6b4410)
+    drop-shadow(0 1.5px 0 #3a2208)
+    drop-shadow(0 3px 2px rgb(0 0 0 / 55%));
+}
+
+.brand h1 .compass-o {
+  display: inline-block;
+  width: 0.98em;
+  height: 0.98em;
+  margin: 0 0.02em;
+  overflow: visible;
+  vertical-align: -0.05em;
+}
+
+.brand h1 .compass-o .ring {
+  fill: none;
+  stroke: url(#crossroads-brand-gold);
+  stroke-width: 7;
+}
+
+.brand h1 .compass-o .fine {
+  fill: none;
+  stroke: url(#crossroads-brand-gold);
+  stroke-width: 2.5;
+}
+
+.brand h1 .compass-o path {
+  fill: url(#crossroads-brand-gold);
+  stroke: none;
 }
 
 .brand p {
@@ -1582,6 +1608,12 @@ select:focus-visible,
   text-align: center;
 }
 
+.app-footer-copyright {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.63rem;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1757,17 +1789,8 @@ select:focus-visible,
     min-width: 0;
   }
 
-  .brand-mark {
-    width: 2rem;
-    height: 2rem;
-    flex: 0 0 2rem;
-    font-size: 1.1rem;
-  }
-
   .brand h1 {
-    font-size: 1.05rem;
-    letter-spacing: 0.02em;
-    overflow-wrap: anywhere;
+    font-size: clamp(1.05rem, 5vw, 1.35rem);
   }
 
   .brand p {

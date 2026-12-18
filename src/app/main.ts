@@ -2171,19 +2171,24 @@ function render(options: { focus?: string } = {}): void {
   app!.innerHTML = `<div class="app-shell">
     <header class="app-header">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">✦</div>
-        <div><h1>Crossroads</h1><p>Hot-seat digital playtest</p></div>
+        <div>
+          <h1 aria-label="Crossroads">CR<svg class="compass-o" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+            <defs><linearGradient id="crossroads-brand-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".28" stop-color="#e8bd5a"/><stop offset=".55" stop-color="#b9842b"/><stop offset=".75" stop-color="#e9c46c"/><stop offset="1" stop-color="#8a5c1c"/></linearGradient></defs>
+            <circle cx="50" cy="50" r="43" class="ring"/><circle cx="50" cy="50" r="31" class="fine"/><path d="M50 -42 L54.5 45.5 L110 50 L54.5 54.5 L50 142 L45.5 54.5 L-10 50 L45.5 45.5Z"/><path d="M50 50 L72 28 L55 47Z M50 50 L72 72 L53 55Z M50 50 L28 72 L47 55Z M50 50 L28 28 L45 47Z"/>
+          </svg>SSROADS</h1>
+          <p>Hot-seat digital playtest</p>
+        </div>
       </div>
       ${toolbar}
     </header>
     ${renderLearningPanel()}
-    <aside class="playtest-amendment-notice" role="note" aria-label="Experimental playtest rules">
-      <p><strong>Experimental playtest ruleset ${escapeHtml(PLAYTEST_RULESET.version)}.</strong> ${PLAYTEST_RULESET.amendments.map(({ description }) => escapeHtml(description)).join(' ')}</p>
-    </aside>
     ${botControlsMarkup()}
     ${feedbackMarkup}
     ${session ? renderGame() : renderSetup()}
-    <footer class="app-footer">Engine ${escapeHtml(ENGINE_VERSION)} · Digital ruleset ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} · Rulebook ${escapeHtml(RULEBOOK.commit.slice(0, 7))} · All legal choices are engine-generated</footer>
+    <footer class="app-footer">
+      <span>Engine ${escapeHtml(ENGINE_VERSION)} · Digital ruleset ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} · Rulebook ${escapeHtml(RULEBOOK.commit.slice(0, 7))} · All legal choices are engine-generated</span>
+      <span class="app-footer-copyright">&copy; 2026 Spalted Root Studio</span>
+    </footer>
   </div>`;
   announceGameState();
   if (options.focus) {
