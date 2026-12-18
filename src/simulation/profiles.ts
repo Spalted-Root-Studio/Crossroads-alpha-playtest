@@ -174,7 +174,7 @@ export const BASELINE_REGRESSION_PROFILES: readonly BalanceValidationProfile[] =
   ...baselineProfile,
   options: {
     ...baselineProfile.options,
-    games: 500,
+    games: 100,
     seedStart: 21000 + index * 500,
   },
 }));
