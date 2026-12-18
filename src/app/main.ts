@@ -1749,7 +1749,7 @@ function renderBalanceProfileContent(): string {
   const isRunning = balanceProfileRun.phase === 'running' || balanceProfileRun.phase === 'cancelling';
   return `<div class="balance-profile-panel" id="balance-profile-content">
     <p>${isBaselineRegression
-      ? 'Run 500 games for each page-8 format: Fast Game (2 players, 6 Heroes, 5 cards per stack), Standard Game (4 players, 9 Heroes, 10 cards per stack), and Epic Game (6 players, 12 Heroes, 15 cards per stack). All three use the Mixed Hero pool and seeded setup. Plan ahead bots, standard report pipeline, and local-only handling match the balance runner.'
+      ? 'Run 100 games for each page-8 format: Fast Game (2 players, 6 Heroes, 5 cards per stack), Standard Game (4 players, 9 Heroes, 10 cards per stack), and Epic Game (6 players, 12 Heroes, 15 cards per stack). All three use the Mixed Hero pool and seeded setup. Plan ahead bots, standard report pipeline, and local-only handling match the balance runner.'
       : 'Run the named M11 screening profiles locally. They are bot-only probes, not balance recommendations.'} The ${totalGames} scheduled games may take a long time; keep this page open.</p>
     <p id="balance-run-status" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(balanceProgressText())}</p>
     <label class="balance-progress-label" for="balance-progress">Games processed</label>
