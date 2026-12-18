@@ -1,5 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-labelledby="token-title">
   <title id="token-title">Sentinel Block token: squat standing stone with a carved rune</title>
-  <path id="stone-outline" d="M5 31.7 6.8 15.2 12.4 10.1 16.3 8.5 24.7 8.5 29.5 10.5 34 15.1 35 31.5Q35.2 34.8 32 35H8Q4.8 34.8 5 31.7Z" fill="#66745f" stroke="#29362c" stroke-width="2.2" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="stone-face" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#737a7a"/>
+      <stop offset=".48" stop-color="#4a5153"/>
+      <stop offset="1" stop-color="#292f32"/>
+    </linearGradient>
+    <filter id="stone-grain" x="-8%" y="-8%" width="116%" height="116%">
+      <feTurbulence type="fractalNoise" baseFrequency=".16 .22" numOctaves="3" seed="23" stitchTiles="stitch" result="grain"/>
+      <feColorMatrix in="grain" type="saturate" values="0" result="monochrome"/>
+      <feComponentTransfer in="monochrome" result="relief">
+        <feFuncR type="linear" slope="1.25" intercept="-.24"/>
+        <feFuncG type="linear" slope="1.25" intercept="-.24"/>
+        <feFuncB type="linear" slope="1.25" intercept="-.24"/>
+      </feComponentTransfer>
+      <feBlend in="SourceGraphic" in2="relief" mode="soft-light" result="textured"/>
+      <feComposite in="textured" in2="SourceAlpha" operator="in"/>
+    </filter>
+    <clipPath id="stone-surface-clip">
+      <path d="M5 31.7 6.8 15.2 12.4 10.1 16.3 8.5 24.7 8.5 29.5 10.5 34 15.1 35 31.5Q35.2 34.8 32 35H8Q4.8 34.8 5 31.7Z"/>
+    </clipPath>
+  </defs>
+  <path id="stone-outline" d="M5 31.7 6.8 15.2 12.4 10.1 16.3 8.5 24.7 8.5 29.5 10.5 34 15.1 35 31.5Q35.2 34.8 32 35H8Q4.8 34.8 5 31.7Z" fill="url(#stone-face)" stroke="#1b2023" stroke-width="2.2" stroke-linejoin="round" filter="url(#stone-grain)"/>
+  <g clip-path="url(#stone-surface-clip)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m6.5 16 4.7-1.6 2.8 2 4.4-4.5 4.2 1.5 3.8-3.1 4.1 2.2 4.7-3" stroke="#191e21" stroke-width=".9" opacity=".8"/>
+    <path d="m6.7 15.6 4.7-1.6 2.8 2 4.4-4.5 4.2 1.5 3.8-3.1 4.1 2.2 4.7-3" stroke="#a9aeae" stroke-width=".24" opacity=".46"/>
+    <path d="m7 25 5-2 2.7 2 4-3.8 4.4 1.8 4.1-4 5.3 1.2 3.8-2.7" stroke="#1b2023" stroke-width=".75" opacity=".74"/>
+    <path d="m7.2 24.6 5-2 2.7 2 4-3.8 4.4 1.8 4.1-4 5.3 1.2 3.8-2.7" stroke="#969d9e" stroke-width=".22" opacity=".4"/>
+    <path d="m13.5 16.4-1.1 3.1m13-6.2 1.3 3.2m-7.6 4.7-.8 4.1m8.2-6.9 2 3.4" stroke="#242a2d" stroke-width=".55" opacity=".7"/>
+  </g>
   <path id="stone-rune" d="M20 14.2v14.8m-5.2-9.8L20 22.1l5.2-2.9m-9.1 7.9 3.9-2.4 3.9 2.4" fill="none" stroke="#e4d7ae" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

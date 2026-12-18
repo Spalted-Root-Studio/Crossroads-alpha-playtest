@@ -823,7 +823,6 @@ function renderBoard(state: GameState): string {
       const y = 50 + Math.floor(character.pos / 9) * 100;
       const name = characterName(state, id);
       const status = character.status;
-      const statusMark = status === 'ready' ? 'R' : status === 'exhausted' ? 'E' : '×';
       const label = `View ${name} details, ${status}, at ${coordinateLabel(character.pos)}`;
       const lastClaimant = state.lastClaimingCharacterId === id;
       const claimantDescriptionId = `last-claimant-board-tooltip-${id}`;
@@ -843,7 +842,6 @@ function renderBoard(state: GameState): string {
         ${tokenArtwork}
         ${lastClaimant ? lastClaimantBoardBadgeMarkup(x, y) : ''}
         <circle class="status-dot" cx="${x + 17}" cy="${y - 17}" r="9" />
-        <text class="status-mark" x="${x + 17}" y="${y - 14}">${statusMark}</text>
         <circle class="character-token" data-inspect-character="${escapeHtml(id)}" role="button" tabindex="${id === firstInspection ? 0 : -1}" aria-label="${escapeHtml(label)}" ${lastClaimant ? `aria-describedby="${claimantDescriptionId}"` : ''} aria-pressed="${inspectedCharacterId === id}" cx="${x}" cy="${y}" r="22">
           ${lastClaimant ? `<title id="${claimantDescriptionId}">${escapeHtml(LAST_CLAIMANT_TOOLTIP)}</title>` : ''}
         </circle>
@@ -857,7 +855,7 @@ function renderBoard(state: GameState): string {
         <feColorMatrix type="matrix" values="-0.71 0 0 0 0.953 -0.698 0 0 0 0.851 -0.569 0 0 0 0.659 0 0 0 1 0" />
       </filter>
       <filter id="token-art-advanced" color-interpolation-filters="sRGB">
-        <feColorMatrix type="matrix" values="-0.631 0 0 0 0.898 -0.62 0 0 0 0.867 -0.604 0 0 0 0.816 0 0 0 1 0" />
+        <feColorMatrix type="matrix" values="-0.631 0 0 0 0.86 -0.62 0 0 0 0.83 -0.604 0 0 0 0.78 0 0 0 1 0" />
       </filter>
       <filter id="token-art-exhausted" color-interpolation-filters="sRGB">
         <feColorMatrix type="matrix" values="0.067 0 0 0 0.318 0.059 0 0 0 0.294 0.047 0 0 0 0.251 0 0 0 1 0" />
@@ -1720,6 +1718,7 @@ function renderGame(): string {
       </section>
     </section>
     <section class="turn-controls-panel" aria-label="Turn information and game controls">
+      ${botControlsMarkup()}
       ${renderPromptDetail(state, commandsForRender)}
       <section class="controls-card" aria-labelledby="controls-title">
         <h3 id="controls-title" class="sr-only">Game controls</h3>
@@ -2260,18 +2259,15 @@ function render(options: { focus?: string } = {}): void {
   app!.innerHTML = `<div class="app-shell">
     <header class="app-header">
       <div class="brand">
-        <div>
-          <h1 aria-label="Crossroads">CR<svg class="compass-o" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-            <defs><linearGradient id="crossroads-brand-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".28" stop-color="#e8bd5a"/><stop offset=".55" stop-color="#b9842b"/><stop offset=".75" stop-color="#e9c46c"/><stop offset="1" stop-color="#8a5c1c"/></linearGradient></defs>
-            <circle cx="50" cy="50" r="43" class="ring"/><circle cx="50" cy="50" r="31" class="fine"/><path d="M50 -42 L54.5 45.5 L110 50 L54.5 54.5 L50 142 L45.5 54.5 L-10 50 L45.5 45.5Z"/><path d="M50 50 L72 28 L55 47Z M50 50 L72 72 L53 55Z M50 50 L28 72 L47 55Z M50 50 L28 28 L45 47Z"/>
-          </svg>SSROADS</h1>
-          <p>Hot-seat digital playtest</p>
-        </div>
+        <h1 aria-label="Crossroads">CR<svg class="compass-o" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+          <defs><linearGradient id="crossroads-brand-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".28" stop-color="#e8bd5a"/><stop offset=".55" stop-color="#b9842b"/><stop offset=".75" stop-color="#e9c46c"/><stop offset="1" stop-color="#8a5c1c"/></linearGradient></defs>
+          <circle cx="50" cy="50" r="43" class="ring"/><circle cx="50" cy="50" r="31" class="fine"/><path d="M50 -42 L54.5 45.5 L110 50 L54.5 54.5 L50 142 L45.5 54.5 L-10 50 L45.5 45.5Z"/><path d="M50 50 L72 28 L55 47Z M50 50 L72 72 L53 55Z M50 50 L28 72 L47 55Z M50 50 L28 28 L45 47Z"/>
+        </svg>SSROADS</h1>
       </div>
+      <p class="brand-motto">Every hero is shared. Every choice is yours.</p>
       ${toolbar}
     </header>
     ${renderLearningPanel()}
-    ${botControlsMarkup()}
     ${feedbackMarkup}
     ${session ? renderGame() : renderSetup()}
     <footer class="app-footer">

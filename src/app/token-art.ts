@@ -29,7 +29,9 @@ export const STACK_CRESTS_ART = new URL('./assets/stack-crests.svg', import.meta
 export const COIN_PURSE_BADGE_ART = new URL('./assets/coin-purse-badge.svg', import.meta.url).href;
 export const LAST_CLAIMANT_TOOLTIP =
   'Last Claimant: This hero cannot claim again until a different hero claims.';
-export const DIGITAL_BOARD_TOKEN_SCALE = 1.15;
+const DIGITAL_BOARD_MARKER_ENLARGEMENT = 1.2;
+const DIGITAL_BOARD_TOKEN_BASE_SCALE = 1.15;
+export const DIGITAL_BOARD_TOKEN_SCALE = DIGITAL_BOARD_TOKEN_BASE_SCALE * DIGITAL_BOARD_MARKER_ENLARGEMENT;
 
 const PHYSICAL_HERO_TOKEN_DIAMETER_MM = 25;
 const PHYSICAL_WARD_OUTER_DIAMETER_MM = 30;
@@ -39,8 +41,10 @@ export const DIGITAL_STACK_MARKER_RADIUS = 29;
 export const DIGITAL_STACK_MARKER_DIAMETER = DIGITAL_STACK_MARKER_RADIUS * 2;
 const DIGITAL_UNITS_PER_PHYSICAL_MM = DIGITAL_HERO_TOKEN_OUTER_DIAMETER / PHYSICAL_HERO_TOKEN_DIAMETER_MM;
 
-const wardOuterRadius = (PHYSICAL_WARD_OUTER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2;
-const wardInnerRadius = (PHYSICAL_WARD_INNER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2;
+const wardOuterRadius =
+  ((PHYSICAL_WARD_OUTER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2) * DIGITAL_BOARD_MARKER_ENLARGEMENT;
+const wardInnerRadius =
+  ((PHYSICAL_WARD_INNER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2) * DIGITAL_BOARD_MARKER_ENLARGEMENT;
 
 export const DIGITAL_WARD_RING_GEOMETRY = {
   outerRadius: wardOuterRadius,
@@ -141,7 +145,7 @@ export function characterTokenArt(name: string, status: CharacterStatus): TokenA
     href: READY_SHEET,
     viewBox: `${centerX - 12.5} ${centerY - 12.5} 25 25`,
     filterId: advanced ? 'token-art-advanced' : 'token-art-core',
-    fill: advanced ? '#30302c' : '#563921',
-    edge: advanced ? '#c8c0ad' : '#e8c99a',
+    fill: advanced ? '#282723' : '#563921',
+    edge: advanced ? '#b8b19f' : '#e8c99a',
   };
 }
