@@ -142,7 +142,6 @@ const FOCUS_IDENTITY_ATTRIBUTES = [
   'data-history-cursor',
   'data-learning-action',
   'data-board-mode',
-  'data-placement-character',
   'data-copy-character',
   'data-action-character',
 ] as const;
@@ -893,11 +892,15 @@ function promptFor(state: GameState): { title: string; detail: string } {
         detail: `${state.characterOrder.length} of ${selection?.count ?? 0} selected. Choose a legal Hero.`,
       };
     }
-    case 'placeCharacters':
+    case 'placeCharacters': {
+      const characterId =
+        state.characterOrder.find((id) => id === selectedPlacementCharacterId && state.characters[id]?.pos === null) ??
+        state.characterOrder.find((id) => state.characters[id]?.pos === null);
       return {
         title: `${playerLabel(state, state.setupPlayer)}: place Heroes`,
-        detail: 'Choose a Hero, then a highlighted perimeter point.',
+        detail: `Place ${characterId ? characterName(state, characterId) : 'a Hero'} at a highlighted perimeter point.`,
       };
+    }
     case 'placeBarriers':
       return {
         title: `${playerLabel(state, state.setupPlayer)}: place a barrier`,
@@ -1051,27 +1054,6 @@ function renderSetup(): string {
   </main>`;
 }
 
-function renderCharacterPlacementControls(state: GameState, commands: Command[]): string {
-  const placements = commands.filter(
-    (command): command is Extract<Command, { type: 'placeCharacter' }> => command.type === 'placeCharacter',
-  );
-  const ids = [...new Set(placements.map((command) => command.characterId))];
-  const placed = state.characterOrder.filter((id) => state.characters[id]!.pos !== null).length;
-  const options = ids
-    .map(
-      (id) =>
-        `<button type="button" class="command-button ${id === selectedPlacementCharacterId ? 'is-selected' : ''}" data-placement-character="${escapeHtml(id)}" aria-pressed="${id === selectedPlacementCharacterId}">Choose ${escapeHtml(characterName(state, id))}</button>`,
-    )
-    .join('');
-  const legal = placements.filter((command) => command.characterId === selectedPlacementCharacterId);
-  return `<div class="control-stack">
-    <p class="progress-label">Characters placed: ${placed} / ${state.characterOrder.length}</p>
-    <div id="placement-options" class="command-list" role="group" aria-label="Character to place" tabindex="-1">${options}</div>
-    <p class="field-hint">${legal.length} legal perimeter locations are highlighted on the board.</p>
-    ${renderCommandDetails(state, legal, 'List legal placement locations')}
-  </div>`;
-}
-
 function renderSelectionControls(state: GameState, commands: Command[]): string {
   const selection = state.config.characterSelection;
   const legal = commands.filter(
@@ -1080,9 +1062,7 @@ function renderSelectionControls(state: GameState, commands: Command[]): string 
   return `<div class="control-stack">
     <p class="progress-label">Characters selected: ${state.characterOrder.length} / ${selection?.count ?? 0}</p>
     <p class="field-hint">Players select in turn order. Choose only from the legal options supplied by the engine.</p>
-    <div class="command-list" role="group" aria-label="Available character selections">
-      ${legal.map((command) => commandButton(command, commandLabel(state, command))).join('')}
-    </div>
+    <p class="field-hint">${legal.length} legal picks are shown above.</p>
   </div>`;
 }
 
@@ -1107,9 +1087,6 @@ function renderBarrierControls(state: GameState, commands: Command[]): string {
 }
 
 function renderActivationControls(state: GameState, commands: Command[]): string {
-  const moveCommands = commands.filter((command) => command.type === 'move');
-  const dashCommands = commands.filter((command) => command.type === 'dash' && command.to !== null);
-  const bonusCommands = commands.filter((command) => command.type === 'bonusMove' && command.to !== null);
   const actions = actionCommands(commands);
   const activeCharacterId = state.activation?.characterId ?? '';
   const activeCharacter = state.config.characters.find((character) => character.id === activeCharacterId);
@@ -1139,13 +1116,6 @@ function renderActivationControls(state: GameState, commands: Command[]): string
             )
             .join('')}</div>`
     : '';
-  const movementGroup = moveCommands.length
-    ? `<section class="choice-group">
-        <h4>Move <span class="optional-tag">optional</span></h4>
-        <p>Select Move in the control panel, then choose a highlighted destination.</p>
-        ${renderCommandDetails(state, moveCommands, 'List legal Move destinations')}
-      </section>`
-    : '';
   const offBoardIds = [...new Set(actions.flatMap((command) => {
     const id = command.target.characterId;
     return typeof id === 'string' && state.characters[id]?.pos === null ? [id] : [];
@@ -1166,7 +1136,7 @@ function renderActivationControls(state: GameState, commands: Command[]): string
         <button type="button" class="secondary-button" data-ui-action="clear-action-target">Choose another target</button>
       </div>`
     : '';
-  const actionGroup = actions.length
+  const actionGroup = actions.length && selectedBoardMode === 'action'
     ? `<section class="choice-group">
         <h4>Action: ${escapeHtml(actionName(state))}</h4>
         ${copyControls}
@@ -1175,62 +1145,24 @@ function renderActivationControls(state: GameState, commands: Command[]): string
         ${renderCommandDetails(state, isShift && selectedCopyCharacterId ? copyActions : actions, 'List legal Action choices')}
       </section>`
     : '';
-  const checkGroup = !state.config.manualDice && (actions.length || dashCommands.length)
+  const checkGroup = !state.config.manualDice && (actions.length || commands.some((command) => command.type === 'dash'))
     ? '<p class="field-hint">The engine rolls a seeded d20 for each Action or Dash.</p>'
     : '';
-  const dashGroup = dashCommands.length
-    ? `<section class="choice-group">
-        <h4>Dash</h4>
-        ${dashCommands.length ? `<p>Choose a destination before rolling against DC ${dashDifficultyClass(state, activeCharacterId)}${activeCharacter?.passives?.includes('stride') ? '; Stride can enhance only Dash' : ''}. A failed Dash does not move.</p>` : ''}
-        ${renderCommandDetails(state, dashCommands, 'List legal Dash destinations')}
-      </section>`
-    : '';
-  const bonusGroup = bonusCommands.length
-    ? `<section class="choice-group bonus-group">
-        <h4>Natural 20 bonus movement</h4>
-        <p>Choose a highlighted destination or use Decline bonus move in the control panel.</p>
-        ${renderCommandDetails(state, bonusCommands, 'List legal bonus destinations')}
-      </section>`
-    : '';
   const modeHelp = boardModes(commands).length
-    ? '<p class="field-hint">Choose a mode in the control panel. The board highlights legal destinations; expand these lists for text alternatives.</p>'
+    ? '<p class="field-hint">Choose a core mode; the board highlights legal destinations. Expand Action choices for text alternatives.</p>'
     : '';
-  const groups = `${movementGroup}${checkGroup}${actionGroup}${dashGroup}${bonusGroup}${modeHelp}`;
-  return groups || '<p class="empty-note">No commands are available in this activation.</p>';
+  const groups = `${checkGroup}${actionGroup}${modeHelp}`;
+  return groups || '<p class="empty-note">No additional controls are available for this activation.</p>';
 }
 
-function renderTradeControls(state: GameState, commands: Command[]): string {
-  const revealCommands = commands.filter(
-    (command): command is Extract<Command, { type: 'merchantReveal' }> => command.type === 'merchantReveal',
-  );
-  const bargainCommand = commands.find((command) => command.type === 'merchantBargainStart');
-  if (revealCommands.length || bargainCommand) {
-    const bothOptions = revealCommands.length > 0 && bargainCommand !== undefined;
-    return `<section class="choice-group">
-      <h4>${bothOptions ? 'Choose Trade or Bargain' : bargainCommand ? 'Choose Bargain' : 'Trade'}</h4>
-      <p>${bothOptions
-        ? 'Trade reveals up to three cards and returns the unchosen cards. Bargain reveals up to two and discards the unchosen card.'
-        : bargainCommand
-          ? 'Bargain reveals up to two cards and discards the unchosen card.'
-          : 'Choose how many top cards to reveal; return unchosen cards in any order.'}</p>
-      <div class="command-list">${revealCommands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
-      ${bargainCommand ? `<div class="command-list">${commandButton(bargainCommand, commandLabel(state, bargainCommand))}</div>` : ''}
-    </section>`;
-  }
-  const tradeCommands = commands.filter(
-    (command): command is Extract<Command, { type: 'merchantTrade' }> => command.type === 'merchantTrade',
-  );
-  const bargainCommands = commands.filter(
-    (command): command is Extract<Command, { type: 'merchantBargain' }> => command.type === 'merchantBargain',
-  );
-  const revealed = state.pendingTrade?.step === 'select' ? state.pendingTrade.cards : [];
-  const isBargain = state.pendingTrade?.step === 'select' && state.pendingTrade.mode === 'bargain';
-  const choices = isBargain ? bargainCommands : tradeCommands;
+function renderTradeDetails(state: GameState): string {
+  const pendingTrade = state.pendingTrade;
+  if (pendingTrade?.step !== 'select' || pendingTrade.cards.length === 0) return '';
+  const isBargain = pendingTrade.mode === 'bargain';
   return `<section class="choice-group">
     <h4>Revealed cards</h4>
-    <ul class="revealed-cards">${revealed.map((card) => `<li>${renderCardFace(card)}</li>`).join('')}</ul>
+    <ul class="revealed-cards">${pendingTrade.cards.map((card) => `<li>${renderCardFace(card)}</li>`).join('')}</ul>
     <p>${isBargain ? 'Choose one to score; the other card is discarded.' : 'Choose one to keep. Returned cards are ordered from top to bottom.'}</p>
-    <div class="command-list">${choices.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
   </section>`;
 }
 
@@ -1239,7 +1171,7 @@ function renderPhaseControls(state: GameState, commands: Command[]): string {
     case 'selectCharacters':
       return renderSelectionControls(state, commands);
     case 'placeCharacters':
-      return renderCharacterPlacementControls(state, commands);
+      return '';
     case 'placeBarriers':
       return renderBarrierControls(state, commands);
     case 'turn':
@@ -1247,7 +1179,7 @@ function renderPhaseControls(state: GameState, commands: Command[]): string {
     case 'activation':
       return renderActivationControls(state, commands);
     case 'trade':
-      return renderTradeControls(state, commands);
+      return renderTradeDetails(state);
     case 'restore':
       return '';
     case 'gameOver':
@@ -1255,106 +1187,134 @@ function renderPhaseControls(state: GameState, commands: Command[]): string {
   }
 }
 
-function disabledPersistentChoice(label: string): string {
-  return `<button type="button" class="toolbar-button persistent-choice-button" disabled aria-disabled="true">${escapeHtml(label)}</button>`;
+function renderControlChoice(command: Command | undefined, label: string, botTurn: boolean, extraClass: string): string {
+  return command && !botTurn
+    ? commandButton(command, label, extraClass)
+    : `<button type="button" class="command-button ${extraClass}" disabled aria-disabled="true">${escapeHtml(label)}</button>`;
 }
 
-function persistentCommandChoice(command: Command | undefined, label: string, enabled: boolean): string {
-  return command && enabled
-    ? commandButton(command, label, 'persistent-choice-button')
-    : disabledPersistentChoice(label);
+function renderModeControl(
+  commands: Command[],
+  mode: BoardMode,
+  label: string,
+  accessibleLabel: string,
+  botTurn: boolean,
+  extraClass: string,
+): string {
+  const enabled = !botTurn && boardModes(commands).includes(mode);
+  const selected = enabled && selectedBoardMode === mode;
+  return `<button type="button" class="command-button ${extraClass} ${selected ? 'is-selected' : ''}" data-board-mode="${mode}" aria-label="${escapeHtml(accessibleLabel)}" aria-pressed="${selected}" ${enabled ? '' : 'disabled aria-disabled="true"'}>${escapeHtml(label)}</button>`;
 }
 
-function renderPersistentHeroChoices(state: GameState, commands: Command[], botTurn: boolean): string {
-  const choices = state.config.characters.map((character) => {
-    const name = characterName(state, character.id);
-    if (state.phase === 'selectCharacters') {
-      const command = commands.find(
-        (candidate) => candidate.type === 'selectCharacter' && candidate.characterId === character.id,
-      );
-      return persistentCommandChoice(command, `Select ${name}`, !botTurn);
-    }
-    if (state.phase === 'placeCharacters') {
-      const canPlace = !botTurn && commands.some(
-        (candidate) => candidate.type === 'placeCharacter' && candidate.characterId === character.id,
-      );
-      const selected = character.id === selectedPlacementCharacterId;
-      const placementAttribute = canPlace
-        ? `data-placement-character="${escapeHtml(character.id)}"`
-        : 'disabled aria-disabled="true"';
-      return `<button type="button" class="toolbar-button persistent-choice-button ${selected ? 'is-selected' : ''}" ${placementAttribute} aria-pressed="${selected}">Place ${escapeHtml(name)}</button>`;
-    }
-    if (state.phase === 'turn') {
-      const command = commands.find(
-        (candidate) => candidate.type === 'activate' && candidate.characterId === character.id,
-      );
-      return persistentCommandChoice(command, `Activate ${name}`, !botTurn);
-    }
-    if (state.phase === 'restore') {
-      const command = commands.find(
-        (candidate) => candidate.type === 'restore' && candidate.characterId === character.id,
-      );
-      return persistentCommandChoice(command, `Restore ${name}`, !botTurn);
-    }
-    return disabledPersistentChoice(`Activate ${name}`);
-  }).join('');
-  return `<div class="hero-choice-grid" role="group" aria-label="Hero choices">${choices}</div>`;
-}
-
-function renderPersistentActionChoices(state: GameState, commands: Command[], botTurn: boolean): string {
-  const availableModes = new Set(botTurn ? [] : boardModes(commands));
-  const modeButton = (mode: BoardMode, label: string, accessibleLabel: string) => {
-    const enabled = availableModes.has(mode);
-    const selected = enabled && selectedBoardMode === mode;
-    return `<button type="button" class="toolbar-button persistent-choice-button ${selected ? 'is-selected' : ''}" data-board-mode="${mode}" aria-label="${escapeHtml(accessibleLabel)}" aria-pressed="${selected}" ${enabled ? '' : 'disabled aria-disabled="true"'}>${escapeHtml(label)}</button>`;
-  };
-  const command = (
-    type: Command['type'],
-    label: string,
-    matches: (candidate: Command) => boolean = () => true,
-  ) => {
-    const legal = botTurn
-      ? undefined
-      : commands.find((candidate) => candidate.type === type && matches(candidate));
-    return persistentCommandChoice(legal, label, !botTurn);
-  };
-  const tradeChoices = [
-    ...[1, 2, 3].map((count) => {
-      const reveal = botTurn
-        ? undefined
-        : commands.find((candidate) => candidate.type === 'merchantReveal' && candidate.count === count);
-      return reveal
-        ? commandButton(reveal, commandLabel(state, reveal), 'persistent-choice-button')
-        : disabledPersistentChoice(`Reveal ${count} ${count === 1 ? 'card' : 'cards'}`);
-    }),
-    command('merchantBargainStart', 'Bargain'),
-  ].join('');
-  const manualDice =
-    state.phase === 'activation' &&
-    state.config.manualDice &&
-    commands.some((candidate) => candidate.type === 'action' || (candidate.type === 'dash' && candidate.to !== null))
-      ? `<label class="persistent-dice-field" for="manual-roll">Physical d20 result<input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" /></label>`
-      : '';
-  return `<div class="action-choice-grid" role="group" aria-label="Action choices">
-    ${modeButton('move', 'Move', 'Choose Move on board')}
-    ${modeButton('action', 'Action', `Choose ${actionName(state)} on board`)}
-    ${modeButton('dash', 'Dash', 'Choose Dash on board')}
-    ${modeButton('bonusMove', 'Bonus move', 'Choose bonus move on board')}
-    ${command('shortRest', 'Short Rest')}
-    ${command('noAction', 'Take no Action')}
-    ${command('endActivation', 'End activation')}
-    ${command('dash', 'Forfeit Dash', (candidate) => candidate.type === 'dash' && candidate.to === null)}
-    ${command('bonusMove', 'Decline bonus move', (candidate) => candidate.type === 'bonusMove' && candidate.to === null)}
-    ${command('skipRestore', 'Skip Restore')}
-    ${tradeChoices}
-    ${manualDice}
+function renderCoreControls(state: GameState, commands: Command[], botTurn: boolean): string {
+  const commandChoice = (type: Command['type'], label: string) =>
+    renderControlChoice(
+      commands.find((candidate) => candidate.type === type),
+      label,
+      botTurn,
+      'core-control-button',
+    );
+  return `<div class="core-control-row" role="group" aria-label="Core controls">
+    ${renderModeControl(commands, 'move', 'Move', 'Choose Move on board', botTurn, 'core-control-button')}
+    ${renderModeControl(commands, 'action', 'Action', `Choose ${actionName(state)} on board`, botTurn, 'core-control-button')}
+    ${renderModeControl(commands, 'dash', 'Dash', 'Choose Dash on board', botTurn, 'core-control-button')}
+    ${commandChoice('shortRest', 'Short Rest')}
+    ${commandChoice('skipRestore', 'Skip Restore')}
   </div>`;
+}
+
+function renderTradeControls(state: GameState, commands: Command[], botTurn: boolean): string[] {
+  const revealCommands = commands.filter(
+    (command): command is Extract<Command, { type: 'merchantReveal' }> => command.type === 'merchantReveal',
+  );
+  const bargainCommand = commands.find((command) => command.type === 'merchantBargainStart');
+  if (revealCommands.length || bargainCommand || state.pendingTrade?.step !== 'select') {
+    const merchantId = state.pendingTrade?.merchantId ?? 'merchant';
+    const passives = state.config.characters.find((character) => character.id === merchantId)?.passives ?? [];
+    const hasTrade = passives.includes('trade') || revealCommands.length > 0;
+    const hasBargain = passives.includes('bargain') || bargainCommand !== undefined;
+    return [
+      ...(hasTrade
+        ? [1, 2, 3].map((count) =>
+            renderControlChoice(
+              revealCommands.find((candidate) => candidate.count === count),
+              `Reveal top ${count} ${count === 1 ? 'card' : 'cards'}`,
+              botTurn,
+              'situational-control-button',
+            ),
+          )
+        : []),
+      ...(hasBargain
+        ? [renderControlChoice(bargainCommand, 'Bargain', botTurn, 'situational-control-button')]
+        : []),
+    ];
+  }
+  const tradeCommands = commands.filter(
+    (command): command is Extract<Command, { type: 'merchantTrade' }> => command.type === 'merchantTrade',
+  );
+  const bargainCommands = commands.filter(
+    (command): command is Extract<Command, { type: 'merchantBargain' }> => command.type === 'merchantBargain',
+  );
+  const choices = state.pendingTrade?.mode === 'bargain' ? bargainCommands : tradeCommands;
+  return choices.map((command) =>
+    renderControlChoice(command, commandLabel(state, command), botTurn, 'situational-control-button'),
+  );
+}
+
+function renderSituationalControls(state: GameState, commands: Command[], botTurn: boolean): string {
+  const choices: string[] = [];
+  if (state.phase === 'selectCharacters') {
+    const selections = commands.filter(
+      (command): command is Extract<Command, { type: 'selectCharacter' }> => command.type === 'selectCharacter',
+    );
+    choices.push(
+      ...selections.map((command) =>
+        renderControlChoice(command, commandLabel(state, command), botTurn, 'situational-control-button'),
+      ),
+    );
+  } else if (state.phase === 'activation') {
+    const commandChoice = (
+      type: Command['type'],
+      label: string,
+      matches: (candidate: Command) => boolean = () => true,
+    ) =>
+      renderControlChoice(
+        commands.find((candidate) => candidate.type === type && matches(candidate)),
+        label,
+        botTurn,
+        'situational-control-button',
+      );
+    if (state.activation?.bonusMovePending) {
+      choices.push(renderModeControl(commands, 'bonusMove', 'Bonus move', 'Choose bonus move on board', botTurn, 'situational-control-button'));
+      choices.push(commandChoice('bonusMove', 'Decline bonus move', (candidate) => candidate.type === 'bonusMove' && candidate.to === null));
+    } else if (state.activation?.choice === null) {
+      choices.push(commandChoice('noAction', 'Take no Action'));
+      choices.push(commandChoice('endActivation', 'End activation'));
+      if (commands.some((candidate) => candidate.type === 'dash')) {
+        choices.push(commandChoice('dash', 'Forfeit Dash', (candidate) => candidate.type === 'dash' && candidate.to === null));
+      }
+      if (
+        !botTurn &&
+        state.config.manualDice &&
+        commands.some((candidate) => candidate.type === 'action' || (candidate.type === 'dash' && candidate.to !== null))
+      ) {
+        choices.push(`<label class="situational-dice-field" for="manual-roll">Physical d20 result<input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" /></label>`);
+      }
+    } else {
+      choices.push(commandChoice('endActivation', 'End activation'));
+    }
+  } else if (state.phase === 'trade') {
+    choices.push(...renderTradeControls(state, commands, botTurn));
+  }
+  return choices.length
+    ? `<div class="situational-control-row" role="group" aria-label="Situational choices">${choices.join('')}</div>`
+    : '';
 }
 
 function renderPersistentControls(state: GameState, commands: Command[], botTurn: boolean): string {
   return `<div class="persistent-controls">
-    ${renderPersistentHeroChoices(state, commands, botTurn)}
-    ${renderPersistentActionChoices(state, commands, botTurn)}
+    ${renderCoreControls(state, commands, botTurn)}
+    ${renderSituationalControls(state, commands, botTurn)}
   </div>`;
 }
 
@@ -1797,7 +1757,12 @@ function boardInstruction(state: GameState, commands: Command[]): string {
     return `Waiting for ${playerLabel(state, decisionPlayerIndex(state))}. Use the autoplay control to pause or resume.`;
   }
   if (state.phase === 'selectCharacters') return 'Choose one of the engine-approved character selections in Game controls.';
-  if (state.phase === 'placeCharacters') return 'Choose a character, then select a highlighted perimeter intersection.';
+  if (state.phase === 'placeCharacters') {
+    const characterId =
+      state.characterOrder.find((id) => id === selectedPlacementCharacterId && state.characters[id]?.pos === null) ??
+      state.characterOrder.find((id) => state.characters[id]?.pos === null);
+    return `Place ${characterId ? characterName(state, characterId) : 'a Hero'} at a highlighted perimeter intersection.`;
+  }
   if (state.phase === 'placeBarriers') return 'Select a highlighted barrier segment away from a crossing; crossing diagonals are separate.';
   if (state.phase === 'turn') return 'Select a highlighted ready character to activate.';
   if (state.phase === 'restore') {
@@ -1807,7 +1772,13 @@ function boardInstruction(state: GameState, commands: Command[]): string {
   }
   if (state.phase !== 'activation') return 'Coordinates run from A1 to I9.';
   if (selectedBoardMode === 'move') return 'Select a highlighted destination for the ordinary Move.';
-  if (selectedBoardMode === 'dash') return 'Choose a highlighted Dash destination before rolling, or forfeit Dash in the controls.';
+  if (selectedBoardMode === 'dash') {
+    const characterId = state.activation?.characterId ?? '';
+    const character = state.config.characters.find((candidate) => candidate.id === characterId);
+    const dc = dashDifficultyClass(state, characterId);
+    const stride = character?.passives?.includes('stride') ? '; Stride can enhance only Dash' : '';
+    return `Choose a highlighted Dash destination before rolling against DC ${dc}${stride}, or forfeit Dash in the controls.`;
+  }
   if (selectedBoardMode === 'bonusMove') return 'Select a highlighted bonus destination or decline the bonus in the controls.';
   if (actionName(state) === 'Shift' && selectedCopyCharacterId === null) {
     return 'Select a highlighted in-play character whose Action Shift can copy.';
@@ -2960,16 +2931,6 @@ app.addEventListener('click', (event) => {
     selectedCopyCharacterId = copyId;
     selectedActionCharacterId = null;
     inspectedCharacterId = copyId;
-    render({ focus: BOARD_FOCUS });
-    return;
-  }
-  const placementChoice = target.closest<HTMLElement>('[data-placement-character]');
-  const placementId = placementChoice?.dataset.placementCharacter;
-  if (placementId && commandsForRender.some(
-    (command) => command.type === 'placeCharacter' && command.characterId === placementId,
-  )) {
-    selectedPlacementCharacterId = placementId;
-    inspectedCharacterId = placementId;
     render({ focus: BOARD_FOCUS });
     return;
   }

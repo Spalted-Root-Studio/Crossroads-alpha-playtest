@@ -987,33 +987,94 @@ summary:focus-visible,
   display: grid;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0.25rem;
+  grid-template-rows: auto auto;
+  gap: 0.3rem;
 }
 
-.hero-choice-grid,
-.action-choice-grid {
+.core-control-row {
   display: grid;
   min-width: 0;
-  min-height: 0;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.2rem;
 }
 
-.persistent-choice-button,
-.persistent-dice-field {
+.situational-control-row {
+  display: flex;
   min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.2rem;
+}
+
+.turn-controls-panel .core-control-button,
+.turn-controls-panel .situational-control-button {
+  min-width: 0;
+  border: var(--border-brass);
+  color: var(--focus-on-wood);
+  background: var(--wood-gradient);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.turn-controls-panel .core-control-button {
+  min-height: 2rem;
+  padding: 0.24rem 0.35rem;
+  font-size: 0.78rem;
+  line-height: 1.05;
+}
+
+.turn-controls-panel .situational-control-button {
+  min-width: 4.5rem;
   min-height: 1.2rem;
+  flex: 0 1 auto;
   padding: 0.1rem 0.24rem;
   overflow-wrap: anywhere;
   font-size: 0.64rem;
   line-height: 1.05;
-  text-align: center;
 }
 
-.turn-controls-panel .persistent-choice-button,
-.turn-controls-panel .command-button {
+.turn-controls-panel .core-control-button:hover:not(:disabled),
+.turn-controls-panel .situational-control-button:hover:not(:disabled),
+.turn-controls-panel .core-control-button.is-selected,
+.turn-controls-panel .situational-control-button.is-selected {
+  border-color: var(--brass-300);
+  color: #fff0bc;
+  background: var(--wood-hover-gradient);
+}
+
+.turn-controls-panel .core-control-button:disabled,
+.turn-controls-panel .situational-control-button:disabled {
+  border-color: var(--wood-separator);
+  color: var(--text-on-wood-muted);
+  background: rgb(31 48 39 / 38%);
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.situational-dice-field {
+  display: grid;
+  min-width: 9rem;
+  grid-template-columns: minmax(0, 1fr) 2.4rem;
+  flex: 1 1 9rem;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--text-on-wood-muted);
+  font-size: 0.65rem;
+  text-align: left;
+}
+
+.situational-dice-field input {
+  min-width: 0;
+  min-height: 1.2rem;
+  padding: 0.05rem 0.2rem;
+  border: var(--border-parchment);
+  border-radius: var(--radius-2);
+  color: var(--ink);
+  background: var(--paper-input);
+  font-size: 0.64rem;
+}
+
+.turn-controls-panel .command-button:not(.core-control-button):not(.situational-control-button) {
   min-height: 1.2rem;
   padding: 0.1rem 0.24rem;
   border: var(--border-brass);
@@ -1024,41 +1085,18 @@ summary:focus-visible,
   text-align: center;
 }
 
-.turn-controls-panel .persistent-choice-button:hover:not(:disabled),
-.turn-controls-panel .command-button:hover:not(:disabled),
-.turn-controls-panel .persistent-choice-button.is-selected {
+.turn-controls-panel .command-button:not(.core-control-button):not(.situational-control-button):hover:not(:disabled) {
   border-color: var(--brass-300);
   color: #fff0bc;
   background: var(--wood-hover-gradient);
 }
 
-.turn-controls-panel .persistent-choice-button:disabled,
-.turn-controls-panel .command-button:disabled {
+.turn-controls-panel .command-button:not(.core-control-button):not(.situational-control-button):disabled {
   border-color: var(--wood-separator);
   color: var(--text-on-wood-muted);
   background: rgb(31 48 39 / 38%);
   cursor: not-allowed;
   opacity: 0.62;
-}
-
-.persistent-dice-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.4rem;
-  align-items: center;
-  gap: 0.2rem;
-  color: var(--text-on-wood-muted);
-  text-align: left;
-}
-
-.persistent-dice-field input {
-  min-width: 0;
-  min-height: 1.2rem;
-  padding: 0.05rem 0.2rem;
-  border: var(--border-parchment);
-  border-radius: var(--radius-2);
-  color: var(--ink);
-  background: var(--paper-input);
-  font-size: 0.7rem;
 }
 
 .phase-extra-controls {
@@ -1100,6 +1138,12 @@ summary:focus-visible,
 .turn-controls-panel button:focus-visible,
 .turn-controls-panel [tabindex='-1']:focus {
   outline-color: var(--focus-on-wood);
+}
+
+.turn-controls-panel .core-control-button:focus-visible,
+.turn-controls-panel .situational-control-button:focus-visible {
+  outline: 3px solid var(--focus-on-wood);
+  outline-offset: 3px;
 }
 
 .card-wells-column {
@@ -2482,12 +2526,17 @@ summary:focus-visible,
     grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
   }
 
-  .turn-controls-panel .persistent-choice-button,
-  .turn-controls-panel .command-button,
+  .turn-controls-panel .core-control-button,
+  .turn-controls-panel .situational-control-button,
+  .turn-controls-panel .command-button:not(.core-control-button):not(.situational-control-button),
   .bot-playback-controls .toolbar-button,
-  .persistent-dice-field,
-  .persistent-dice-field input {
+  .situational-dice-field,
+  .situational-dice-field input {
     min-height: var(--minimum-target-size);
+  }
+
+  .turn-controls-panel .core-control-button {
+    min-height: 3rem;
   }
 
   .turn-controls-panel > .controls-card {
@@ -2502,21 +2551,26 @@ summary:focus-visible,
     grid-template-rows: auto auto;
   }
 
-  .hero-choice-grid,
-  .action-choice-grid {
-    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
-    grid-auto-rows: minmax(2.75rem, auto);
-  }
-
-  .persistent-choice-button,
-  .persistent-dice-field,
-  .persistent-dice-field input,
+  .turn-controls-panel .core-control-button,
+  .turn-controls-panel .situational-control-button,
+  .situational-dice-field,
+  .situational-dice-field input,
   .bot-playback-controls .toolbar-button {
     min-height: var(--minimum-target-size);
   }
 
-  .turn-controls-panel .persistent-choice-button,
-  .turn-controls-panel .command-button {
+  .turn-controls-panel .core-control-button {
+    min-height: 3rem;
+    font-size: 0.76rem;
+  }
+
+  .turn-controls-panel .situational-control-button {
+    padding: 0.35rem 0.45rem;
+    font-size: 0.7rem;
+    line-height: 1.1;
+  }
+
+  .turn-controls-panel .command-button:not(.core-control-button):not(.situational-control-button) {
     padding: 0.35rem 0.45rem;
     font-size: 0.74rem;
     line-height: 1.1;
@@ -2636,20 +2690,21 @@ summary:focus-visible,
     grid-template-rows: auto auto;
   }
 
-  .hero-choice-grid,
-  .action-choice-grid {
-    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
-    grid-auto-rows: minmax(2.75rem, auto);
-  }
-
-  .persistent-choice-button,
-  .persistent-dice-field {
+  .turn-controls-panel .core-control-button,
+  .turn-controls-panel .situational-control-button,
+  .situational-dice-field {
     min-height: var(--minimum-target-size);
     padding: 0.35rem 0.45rem;
-    font-size: 0.74rem;
+    font-size: 0.68rem;
   }
 
-  .persistent-dice-field input {
+  .turn-controls-panel .core-control-button {
+    min-height: 3.1rem;
+    padding: 0.25rem 0.1rem;
+    font-size: 0.72rem;
+  }
+
+  .situational-dice-field input {
     min-height: var(--minimum-target-size);
   }
 
