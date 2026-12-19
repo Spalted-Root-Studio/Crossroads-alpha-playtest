@@ -31,7 +31,6 @@ import {
   returnCharacter,
   sanctuaryProtects,
   stackWithinMoves,
-  vaultDestinationsFrom,
 } from './rules';
 import type { ActionTarget, CharacterDef, GameState, PassiveId } from './types';
 
@@ -74,11 +73,6 @@ export const ACTION_REFERENCE: Readonly<Record<string, AbilityReference>> = {
     description:
       'Choose Ward to protect an empty or occupied intersection one normal move away from Hero Action targeting, or Block to stop Heroes and line of sight at an unoccupied legal normal-move destination until the creator’s next activation.',
   },
-  vault: {
-    name: 'Vault',
-    description:
-      'Choose a Move or Dash attempt and a destination exactly two connected segments away, optionally turning and ignoring up to one obstruction. Success completes that movement; ordinary failure forfeits only that selected attempt.',
-  },
   kill: {
     name: 'Kill',
     description: 'Eliminate an adjacent exhausted character if no barrier blocks the connecting segment.',
@@ -106,6 +100,11 @@ export const PASSIVE_REFERENCE: Readonly<Record<PassiveId, AbilityReference>> = 
     name: 'Stride',
     description:
       'Once per the Ranger’s own activation, Stride may enhance only Dash to travel one to three intersections in a straight, unobstructed line. Ranger Dash is DC 13.',
+  },
+  vault: {
+    name: 'Vault',
+    description:
+      'Every Monk Dash travels exactly two connected segments, optionally turning and ignoring up to one obstruction. A Sentinel’s stone Block token cannot be entered or passed; normal movement is unchanged.',
   },
   trade: {
     name: 'Trade',
@@ -140,7 +139,7 @@ export const ADVANCED_CHARACTERS: readonly CharacterDef[] = [
   { id: 'warlock', name: 'Warlock', action: 'destroy', dc: 5 },
   { id: 'necromancer', name: 'Necromancer', action: 'undeath', dc: 12 },
   { id: 'shapeshifter', name: 'Shapeshifter', action: 'shift' },
-  { id: 'monk', name: 'Monk', action: 'vault', dc: 12 },
+  { id: 'monk', name: 'Monk', dc: 13, passives: ['vault'] },
 ];
 
 export const ALL_CHARACTERS: readonly CharacterDef[] = [...CORE_CHARACTERS, ...ADVANCED_CHARACTERS];
@@ -361,37 +360,6 @@ registerAction({
       stackPos: stack.pos,
       card,
     });
-  },
-});
-
-registerAction({
-  id: 'vault',
-  targets: (state, actorId) => {
-    const from = actorPosition(state, actorId);
-    if (from === null) return [];
-    const activation = state.activation?.characterId === actorId ? state.activation : null;
-    const destinations = vaultDestinationsFrom(state, actorId, from);
-    const targets: ActionTarget[] = [];
-    if (!activation || !activation.moved) {
-      targets.push(...destinations.map((to) => ({ movement: 'move', to })));
-    }
-    if ((!activation || activation.choice === null) && destinations.length > 0) {
-      targets.push(...destinations.map((to) => ({ movement: 'dash', to })));
-    }
-    return targets;
-  },
-  resolve: (draft, actorId, target) => {
-    const from = actorPosition(draft, actorId);
-    const to = targetPosition(target, 'to');
-    const movement = target.movement;
-    if (
-      from === null ||
-      (movement !== 'move' && movement !== 'dash') ||
-      !vaultDestinationsFrom(draft, actorId, from).includes(to)
-    ) {
-      throw new Error('Vault movement attempt is no longer legal');
-    }
-    finishMovement(draft, actorId, from, to, movement === 'move' ? 'normal' : 'dash');
   },
 });
 

@@ -72,7 +72,7 @@ export const HERO_REFERENCE_CARDS: readonly HeroReference[] = [
     dc: 'DC 10',
     ability: 'Revive / Sanctuary',
     reminder:
-      'Revive an eliminated character ready to an unoccupied perimeter intersection. Sanctuary: if a third character, even exhausted, is adjacent before Attack or Kill, you cannot be targeted.',
+      'Revive an eliminated character ready to an unoccupied perimeter position. Sanctuary: if a third character, even exhausted, is adjacent before Attack or Kill, you cannot be targeted.',
     portraitFile: 'cleric.jpg',
     portraitSource: 'art/pencil/cleric.jpg',
     portraitUrl: new URL('./assets/hero-portraits/cleric.jpg', import.meta.url).href,
@@ -87,7 +87,7 @@ export const HERO_REFERENCE_CARDS: readonly HeroReference[] = [
     dc: 'DC 10',
     ability: 'Conceal / Pilfer',
     reminder:
-      'Within three legal normal moves, Conceal a stack’s top card at its bottom, or Pilfer it onto the top of any other stack. The source stack may be occupied.',
+      'Within three legal normal moves, Conceal a stack’s top card at its bottom, or Pilfer it onto the top of any other stack. The stack(s) may be occupied.',
     portraitFile: 'rogue.jpg',
     portraitSource: 'art/pencil/rogue.jpg',
     portraitUrl: new URL('./assets/hero-portraits/rogue.jpg', import.meta.url).href,
@@ -147,7 +147,7 @@ export const HERO_REFERENCE_CARDS: readonly HeroReference[] = [
     dc: 'DC 8',
     ability: 'Ward / Block',
     reminder:
-      'Ward protects an empty or occupied intersection one normal Move away from Hero Actions until your next activation. Heroes may still move and claim there. Or Block an unoccupied legal normal-move destination with the stone token; Heroes cannot enter or pass through it, and it blocks line of sight until your next activation.',
+      'Ward protects an empty or occupied intersection one normal Move away from Hero Actions until your next activation. Heroes may still move and claim there. Or Block an unoccupied legal normal-move destination with the stone token; Heroes cannot enter or pass through it, and it blocks line of sight until the next sentinel activation.',
     portraitFile: 'sentinel.jpg',
     portraitSource: 'art/pencil/sentinel.jpg',
     portraitUrl: new URL('./assets/hero-portraits/sentinel.jpg', import.meta.url).href,
@@ -192,7 +192,7 @@ export const HERO_REFERENCE_CARDS: readonly HeroReference[] = [
     dc: 'DC 5',
     ability: 'Destroy',
     reminder:
-      'Discard a stack’s top card within four line segments in a straight line and in clear line of sight (barriers or characters block sight). No player scores it.',
+      'Discard a stack’s top card within four line segments in an unobstructed line of sight (barriers or characters block sight). No player scores it.',
     portraitFile: 'warlock.jpg',
     portraitSource: 'art/pencil/warlock.jpg',
     portraitUrl: new URL('./assets/hero-portraits/warlock.jpg', import.meta.url).href,
@@ -223,7 +223,7 @@ export const HERO_REFERENCE_CARDS: readonly HeroReference[] = [
     dc: 'Variable; Dash 10',
     ability: 'Shift',
     reminder:
-      'Unavailable after ordinary Move; choose Shift first to skip that Move. Copy an in-play character’s Action using its DC, measured from the Shapeshifter. Treat an exhausted source as restored but do not restore it. Passives and Shift cannot be copied; natural-20 bonus Move remains allowed.',
+      'Unavailable after ordinary Move. Copy an in-play character’s Action using its DC; resolve the Action from the Shapeshifter’s position, following its normal rules and restrictions. Treat an exhausted source as restored but do not restore it. Passive abilities cannot be copied; natural-20 bonus Move remains allowed.',
     portraitFile: 'shapeshifter.jpg',
     portraitSource: 'art/pencil/shapeshifter.jpg',
     portraitUrl: new URL('./assets/hero-portraits/shapeshifter.jpg', import.meta.url).href,
@@ -234,11 +234,11 @@ export const HERO_REFERENCE_CARDS: readonly HeroReference[] = [
     tier: 'Advanced',
     role: 'Mobility',
     archetype: 'Mobility',
-    kind: 'Action',
-    dc: 'DC 12',
+    kind: 'Passive',
+    dc: 'DC 13',
     ability: 'Vault',
     reminder:
-      'Choose Vault for a Move or Dash attempt; DC 12. On success, travel exactly two connected segments, optionally turning and ignoring up to one obstruction, to an unoccupied intersection other than your start. An ordinary failure forfeits only that attempt. A Block token cannot be entered or passed; other movement is one segment.',
+      'Every Dash uses Vault once per activation: travel exactly two connected segments, optionally turning and ignoring up to one obstruction (except a Sentinel’s stone Block). Land at an unoccupied intersection other than your start; never enter or pass through a Block token.',
     portraitFile: 'monk.jpg',
     portraitSource: 'art/pencil/monk.jpg',
     portraitUrl: new URL('./assets/hero-portraits/monk.jpg', import.meta.url).href,

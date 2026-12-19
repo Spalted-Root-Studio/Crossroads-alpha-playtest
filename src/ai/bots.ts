@@ -402,11 +402,11 @@ function scoreGain(before: GameState, after: GameState, player: number): number 
 function actionCanScore(state: GameState, command: Extract<Command, { type: 'action' }>): boolean {
   const actorId = state.activation?.characterId;
   const actionId = state.config.characters.find((character) => character.id === actorId)?.action;
-  if (actionId === 'inspire' || actionId === 'teleport' || actionId === 'vault') return true;
+  if (actionId === 'inspire' || actionId === 'teleport') return true;
   if (actionId === 'shift') {
     const sourceId = command.target.copyCharacterId;
     const copiedAction = state.config.characters.find((character) => character.id === sourceId)?.action;
-    if (copiedAction === 'inspire' || copiedAction === 'teleport' || copiedAction === 'vault') return true;
+    if (copiedAction === 'inspire' || copiedAction === 'teleport') return true;
   }
   const [roll] = rollD20(state.rng);
   return roll === 20;

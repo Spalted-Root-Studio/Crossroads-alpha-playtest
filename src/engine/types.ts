@@ -7,14 +7,14 @@ export interface CharacterDef {
   name: string;
   /** Id of a registered Action handler; omitted for passive-only characters. */
   action?: string;
-  /** Difficulty Class for the Action. */
+  /** Difficulty Class for the Action or the default Dash DC for a passive-only Hero. */
   dc?: number;
   /** Optional Dash DC override; otherwise the Action DC or 10 is used. */
   dashDc?: number;
   passives?: PassiveId[];
 }
 
-export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'bargain' | 'restrain';
+export type PassiveId = 'sanctuary' | 'stride' | 'trade' | 'bargain' | 'restrain' | 'vault';
 
 export const BOT_STRATEGIES = ['hybrid', 'pointFocused', 'obstructionFocused', 'planAhead', 'strategicMonteCarlo'] as const;
 export type BotStrategy = (typeof BOT_STRATEGIES)[number];

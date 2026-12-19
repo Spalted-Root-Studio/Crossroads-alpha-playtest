@@ -82,7 +82,7 @@ export function movementDestinationsFrom(
   return out;
 }
 
-/** Possible endpoints for Monk Vault: two connected segments, with up to one obstruction ignored. */
+/** Possible endpoints for Monk Vault Dash: two connected segments, with up to one obstruction ignored. */
 export function vaultDestinationsFrom(state: GameState, characterId: string, from: Pos): Pos[] {
   if (isPositionBlocked(state, from) || restrainedByPaladin(state, characterId)) return [];
   const destinations = new Set<Pos>();
@@ -119,7 +119,9 @@ export function normalMoveDestinations(state: GameState, characterId: string): P
 
 export function dashDestinations(state: GameState, characterId: string): Pos[] {
   const c = state.characters[characterId];
-  return !c || c.pos === null ? [] : movementDestinationsFrom(state, characterId, c.pos, true);
+  if (!c || c.pos === null) return [];
+  if (hasPassive(state, characterId, 'vault')) return vaultDestinationsFrom(state, characterId, c.pos);
+  return movementDestinationsFrom(state, characterId, c.pos, true);
 }
 
 export function dashDifficultyClass(state: GameState, characterId: string): number {

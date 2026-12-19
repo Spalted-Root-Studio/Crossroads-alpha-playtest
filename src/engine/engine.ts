@@ -148,7 +148,7 @@ function validateConfig(config: GameConfig): void {
     if (c.passives !== undefined) {
       if (
         !Array.isArray(c.passives) ||
-        c.passives.some((passive) => !['sanctuary', 'stride', 'trade', 'bargain', 'restrain'].includes(passive))
+        c.passives.some((passive) => !['sanctuary', 'stride', 'trade', 'bargain', 'restrain', 'vault'].includes(passive))
       ) {
         illegal(`Unknown passive for ${c.id}`);
       }
@@ -923,9 +923,6 @@ function execute(draft: GameState, cmd: Command): void {
       if (!actionTargets(draft, act.characterId).some((t) => sameTarget(t, cmd.target))) illegal('Illegal Action target');
       const checkDef = def.action === 'shift' ? charDef(draft, targetStringForShift(cmd.target)) : def;
       if (def.action === 'shift' || (act.characterId === 'sorcerer' && def.action === 'teleport')) {
-        act.moved = true;
-      }
-      if (def.action === 'vault' && cmd.target.movement === 'move') {
         act.moved = true;
       }
       act.choice = 'action';

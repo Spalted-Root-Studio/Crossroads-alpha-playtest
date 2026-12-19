@@ -378,7 +378,6 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
       : target;
   const targetId = typeof copiedTarget.characterId === 'string' ? copiedTarget.characterId : null;
   const destination = typeof copiedTarget.to === 'number' ? coordinateLabel(copiedTarget.to) : null;
-  const movement = copiedTarget.movement === 'dash' ? 'Dash' : copiedTarget.movement === 'move' ? 'Move' : null;
   const stack = typeof copiedTarget.stackPos === 'number' ? coordinateLabel(copiedTarget.stackPos) : null;
   const sourceStack = typeof copiedTarget.fromStackPos === 'number' ? coordinateLabel(copiedTarget.fromStackPos) : null;
   const destinationStack = typeof copiedTarget.toStackPos === 'number' ? coordinateLabel(copiedTarget.toStackPos) : null;
@@ -403,8 +402,6 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
       return copiedTarget.operation === 'block'
         ? `Block intersection ${destination ?? ''}`.trim()
         : `Ward position ${destination ?? ''}`.trim();
-    case 'vault':
-      return `Vault via ${movement ?? 'Move'} to ${destination ?? ''}`.trim();
     case 'kill':
       return `Kill: ${characterName(state, targetId ?? 'character')}`;
     case 'destroy':
@@ -425,8 +422,7 @@ function actionCommandLabel(state: GameState, command: Extract<Command, { type: 
             ? actionDisplayName(sourceAction)
             : 'Action';
       let detail = '';
-      if (sourceAction === 'vault' && movement) detail = `${movement} to ${destination ?? ''}`.trim();
-      else if (targetId) detail = destination ? `${characterName(state, targetId)} to ${destination}` : characterName(state, targetId);
+      if (targetId) detail = destination ? `${characterName(state, targetId)} to ${destination}` : characterName(state, targetId);
       else if (sourceAction === 'ward' && copiedTarget.operation === 'block') detail = `intersection ${destination ?? ''}`.trim();
       else if (destination) detail = `to ${destination}`;
       else if (sourceStack && destinationStack) detail = `pilfer from ${sourceStack} to ${destinationStack}`;

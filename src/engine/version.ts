@@ -2,16 +2,16 @@
 export const RULEBOOK = {
   path: 'rulebook/src/crossroads.html',
   /** Last commit touching the rulebook source. */
-  commit: '897b5340c6348d85d7710c10e15f267022516612',
+  commit: 'eb587fcf83369d919d6f523b3dc3d01df76a4b05',
   /** Git blob hash of the current rulebook source. */
-  blob: '8cc1e1bdfc8cac0ad0d0b5d82a58c316d07adc74',
+  blob: 'cb2d3e9a96cfdc6eb6d4be2849fffbd10748c051',
 } as const;
 
-export const ENGINE_VERSION = '0.14.0';
+export const ENGINE_VERSION = '0.15.0';
 
 export const PLAYTEST_RULESET = {
   id: 'crossroads-digital-playtest',
-  version: '0.14.0-experimental.1',
+  version: '0.15.0-experimental.1',
   scope: 'experimental-playtest',
   amendments: [
     {
@@ -45,7 +45,7 @@ export const PLAYTEST_RULESET = {
     {
       id: 'dash-checks-and-restore',
       description:
-        'Dash uses the Hero’s Dash DC (defaulting to its Action DC or DC 10; Ranger DC 13 and Sorcerer DC 12). Restore is mandatory when eligible; a successful Hero Action check makes it optional.',
+        'Dash uses the Hero’s Dash DC (defaulting to its Action DC or DC 10; Ranger and Monk DC 13, Sorcerer DC 12). Restore is mandatory when eligible; a successful Hero Action check makes it optional.',
     },
     {
       id: 'sentinel-ward-and-block',
@@ -63,9 +63,9 @@ export const PLAYTEST_RULESET = {
         'Short Rest reserves the Hero for its player’s next turn without shielding it from existing effects.',
     },
     {
-      id: 'monk-vault-dc12-action',
+      id: 'monk-vault-passive-dash-dc13',
       description:
-        'Monk Vault is a DC 12 Action on a chosen Move or Dash attempt: success travels exactly two connected segments, optionally turning and ignoring up to one obstruction; ordinary failure forfeits only that attempt.',
+        'Monk is Passive, DC 13. Every Dash travels exactly two connected segments, optionally turning and ignoring up to one obstruction; a Sentinel’s stone Block token cannot be entered or passed. Normal movement is unchanged.',
     },
     {
       id: 'alternating-team-matches',
