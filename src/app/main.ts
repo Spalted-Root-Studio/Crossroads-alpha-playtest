@@ -136,6 +136,7 @@ type BoardSelection =
 const STORAGE_KEY = 'crossroads.hot-seat.replay.v1';
 const DISPLAY_PREFERENCES_KEY = 'crossroads.display-preferences.v1';
 const BOARD_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"], .board-viewport';
+const BOARD_CHOICE_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"]';
 const FOCUS_IDENTITY_ATTRIBUTES = [
   'data-command-index',
   'data-ui-action',
@@ -344,6 +345,12 @@ function playerLabel(state: GameState, index: number): string {
   if (state.config.matchMode !== 'teams') return name;
   const group = matchGroups(state.config)[matchGroupIndexForPlayer(state.config, index)]!;
   return `${group.label} · ${name}`;
+}
+
+function promptPlayerLabel(state: GameState, index: number): string {
+  if (state.config.matchMode !== 'teams') return playerName(state, index);
+  const group = matchGroups(state.config)[matchGroupIndexForPlayer(state.config, index)]!;
+  return `${group.label} · ${playerName(state, index)}`;
 }
 
 function isBotStrategy(value: string): value is BotStrategy {
@@ -1051,7 +1058,7 @@ function promptFor(state: GameState): { title: string; detail: string } {
     case 'selectCharacters': {
       const selection = state.config.characterSelection;
       return {
-        title: `${playerLabel(state, state.selectionPlayer)}: select Heroes`,
+        title: `${promptPlayerLabel(state, state.selectionPlayer)}: select Heroes`,
         detail: `${state.characterOrder.length} of ${selection?.count ?? 0} selected. Choose a legal Hero.`,
       };
     }
@@ -1060,18 +1067,18 @@ function promptFor(state: GameState): { title: string; detail: string } {
         state.characterOrder.find((id) => id === selectedPlacementCharacterId && state.characters[id]?.pos === null) ??
         state.characterOrder.find((id) => state.characters[id]?.pos === null);
       return {
-        title: `${playerLabel(state, state.setupPlayer)}: place Heroes`,
+        title: `${promptPlayerLabel(state, state.setupPlayer)}: place Heroes`,
         detail: `Place ${characterId ? characterName(state, characterId) : 'a Hero'} at a highlighted perimeter point.`,
       };
     }
     case 'placeBarriers':
       return {
-        title: `${playerLabel(state, state.setupPlayer)}: place a barrier`,
+        title: `${promptPlayerLabel(state, state.setupPlayer)}: place a barrier`,
         detail: `${state.barriersToPlace} remain. Choose a highlighted segment.`,
       };
     case 'turn':
       return {
-        title: `Waiting for ${playerLabel(state, state.currentPlayer)}`,
+        title: `Waiting for ${promptPlayerLabel(state, state.currentPlayer)}`,
         detail: 'Choose a ready Hero to activate.',
       };
     case 'activation': {
@@ -1083,7 +1090,7 @@ function promptFor(state: GameState): { title: string; detail: string } {
           : state.activation?.choice === null
             ? 'Choose Move, Dash, Action, Rest, or no Action.'
             : 'Complete any remaining choice or end the activation.';
-      return { title: `${playerLabel(state, state.currentPlayer)}: ${name} active`, detail };
+      return { title: `${promptPlayerLabel(state, state.currentPlayer)}: ${name} active`, detail };
     }
     case 'trade': {
       const merchantId = state.pendingTrade?.merchantId ?? 'merchant';
@@ -1100,11 +1107,11 @@ function promptFor(state: GameState): { title: string; detail: string } {
             : hasBargain
               ? 'Choose Bargain.'
               : 'Choose how many cards to reveal for Trade.';
-      return { title: `${playerLabel(state, state.currentPlayer)}: ${characterName(state, merchantId)} trade`, detail };
+      return { title: `${promptPlayerLabel(state, state.currentPlayer)}: ${characterName(state, merchantId)} trade`, detail };
     }
     case 'restore':
       return {
-        title: `Waiting for ${playerLabel(state, state.currentPlayer)}: Restore`,
+        title: `Waiting for ${promptPlayerLabel(state, state.currentPlayer)}: Restore`,
         detail: state.restoreOptional
           ? 'Choose an exhausted Hero or skip.'
           : 'Restore is mandatory: choose an exhausted Hero.',
@@ -1112,6 +1119,10 @@ function promptFor(state: GameState): { title: string; detail: string } {
     case 'gameOver':
       return { title: 'Game over', detail: 'Review the final result.' };
   }
+}
+
+function currentGameInteractionFocus(): string {
+  return session ? gameInteractionFocusSelector(session.state) : '#setup-title';
 }
 
 function renderSetup(): string {
@@ -1451,19 +1462,37 @@ function renderPromptDetail(state: GameState): string {
     state.phase === 'selectCharacters' ||
     state.phase === 'placeCharacters' ||
     state.phase === 'placeBarriers';
-  const focusAttributes = setupStage
-    ? ' id="turn-prompt" tabindex="-1" aria-labelledby="turn-prompt-title"'
-    : '';
-  const title = setupStage
-    ? `<h2 class="sr-only" id="turn-prompt-title">${escapeHtml(prompt.title)}</h2>`
-    : `<h2 id="turn-prompt" tabindex="-1">${escapeHtml(prompt.title)}</h2>`;
-  return `<section class="turn-prompt"${focusAttributes}>
-    <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(state.phase)}`}</div>
-    ${title}
+  const stageLabel = state.phase === 'placeCharacters' ? 'Place Heros' : state.phase;
+  const titleClass = setupStage ? ' class="sr-only"' : '';
+  return `<section class="turn-prompt">
+    <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(stageLabel)}`}</div>
+    <h2 id="turn-prompt"${titleClass}>${escapeHtml(prompt.title)}</h2>
     <p>${escapeHtml(prompt.detail)}</p>
     ${state.provisionalEnd ? '<p class="provisional-warning">The final card has been claimed; the engine is waiting for the pending Action.</p>' : ''}
     ${botControlsMarkup(state)}
   </section>`;
+}
+
+function gameInteractionFocusSelector(state: GameState): string {
+  if (
+    state.phase !== 'gameOver' &&
+    seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot'
+  ) {
+    return '.bot-playback-controls .toolbar-button:not(:disabled)';
+  }
+  switch (state.phase) {
+    case 'selectCharacters':
+    case 'activation':
+    case 'trade':
+      return '#phase-controls .command-button:not(:disabled)';
+    case 'placeCharacters':
+    case 'placeBarriers':
+    case 'turn':
+    case 'restore':
+      return BOARD_CHOICE_FOCUS;
+    case 'gameOver':
+      return '#toolbar-game';
+  }
 }
 
 function renderScores(state: GameState, headingId = 'scores-title', headingClass = ''): string {
@@ -1928,7 +1957,7 @@ function renderResult(state: GameState, idPrefix = ''): string {
 
 function boardInstruction(state: GameState, commands: Command[]): string {
   if (seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot') {
-    return `Waiting for ${playerLabel(state, decisionPlayerIndex(state))}. Use the autoplay control to pause or resume.`;
+    return `Waiting for ${promptPlayerLabel(state, decisionPlayerIndex(state))}. Use the autoplay control to pause or resume.`;
   }
   if (state.phase === 'selectCharacters') return 'Choose one of the engine-approved character selections in Game controls.';
   if (state.phase === 'placeCharacters') {
@@ -2426,11 +2455,11 @@ function botControlsMarkup(state: GameState): string {
   const seat = seatForPlayer(state.config, player);
   const status = seat.controller === 'human'
       ? autoplayBots
-        ? `Waiting for ${playerLabel(state, player)}; autoplay is on.`
-        : `Waiting for ${playerLabel(state, player)}; autoplay is paused.`
+        ? `Waiting for ${promptPlayerLabel(state, player)}; autoplay is on.`
+        : `Waiting for ${promptPlayerLabel(state, player)}; autoplay is paused.`
       : autoplayBots
-        ? `Autoplay running for ${playerLabel(state, player)}.`
-        : `Autoplay paused; next ${playerLabel(state, player)}.`;
+        ? `Autoplay running for ${promptPlayerLabel(state, player)}.`
+        : `Autoplay paused; next ${promptPlayerLabel(state, player)}.`;
   return `<section class="bot-playback-controls" role="group" aria-label="Bot playback controls">
     <span id="bot-playback-status" role="status" aria-live="polite">${escapeHtml(status)}</span>
     <button type="button" class="toolbar-button" data-ui-action="toggle-bot-autoplay">${autoplayBots ? 'Pause autoplay' : 'Resume autoplay'}</button>
@@ -2654,7 +2683,7 @@ function performCommand(command: Command): void {
     feedback = null;
     resetBoardSelection();
     scheduleBotStep();
-    render({ focus: '#turn-prompt' });
+    render({ focus: currentGameInteractionFocus() });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'The command could not be applied.';
     setFeedback('error', message);
@@ -2751,7 +2780,7 @@ function startGame(form: HTMLFormElement): void {
     resetBoardSelection();
     feedback = null;
     scheduleBotStep();
-    render({ focus: '#turn-prompt' });
+    render({ focus: currentGameInteractionFocus() });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'The game could not be started.';
     setFeedback('error', message);
@@ -2769,7 +2798,7 @@ function executeUiAction(action: string): void {
         resetBoardSelection();
         scheduleBotStep();
         setFeedback('status', 'Undid the last game command.');
-        render({ focus: '#turn-prompt' });
+        render({ focus: currentGameInteractionFocus() });
         return;
       case 'replay-back':
         if (!session) throw new Error('Start or import a replay before browsing its history.');
@@ -2786,7 +2815,7 @@ function executeUiAction(action: string): void {
         resetBoardSelection();
         scheduleBotStep();
         setFeedback('status', 'Redid the next game command.');
-        render({ focus: '#turn-prompt' });
+        render({ focus: currentGameInteractionFocus() });
         return;
       case 'save':
         if (!session) throw new Error('Start a game before saving.');
@@ -2803,7 +2832,7 @@ function executeUiAction(action: string): void {
         inspectedCharacterId = null;
         resetBoardSelection();
         setFeedback('status', 'Saved game loaded from reproducible history.');
-        render({ focus: '#turn-prompt' });
+        render({ focus: currentGameInteractionFocus() });
         return;
       }
       case 'export': {
@@ -2930,7 +2959,7 @@ async function importReplayFile(input: HTMLInputElement): Promise<void> {
     inspectedCharacterId = null;
     resetBoardSelection();
     feedback = null;
-    render({ focus: '#turn-prompt' });
+    render({ focus: currentGameInteractionFocus() });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'The replay could not be loaded.';
     setFeedback('error', message);
