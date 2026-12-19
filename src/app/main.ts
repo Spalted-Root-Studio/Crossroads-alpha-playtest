@@ -1598,18 +1598,17 @@ function renderCharacterStatus(state: GameState): string {
         const definition = state.config.characters.find((candidate) => candidate.id === id);
         if (!definition) throw new Error(`Missing configured Hero "${id}" in the shared roster.`);
         const reference = heroReferenceForId(id);
-        const status = character.status.toUpperCase();
+        const reservationDescription = restReservationDescription(state, id);
+        const reserved = character.status === 'ready' && reservationDescription !== null;
+        const status = reserved ? 'RESERVED' : character.status.toUpperCase();
         const actionLabel = definition.action
           ? `Action ${actionCheckLabel(definition)}`
           : `Passive ${reference.ability}`;
         const dashDc = dashDifficultyClass(state, id);
-        const reservationDescription = restReservationDescription(state, id);
-        const reservationBadge = reservationDescription
-          ? `<span class="hero-reservation-label" aria-hidden="true" title="${escapeHtml(reservationDescription)}">RESERVED</span>`
-          : '';
+        const reservedClass = reserved ? ' is-reserved' : '';
         const lastClaimant = state.lastClaimingCharacterId === id;
         const claimantDescriptionId = `last-claimant-roster-tooltip-${id}`;
-        return `<li class="hero-roster-item status-${character.status} hero-tier-${reference.tier.toLowerCase()}">
+        return `<li class="hero-roster-item status-${character.status}${reservedClass} hero-tier-${reference.tier.toLowerCase()}">
           <button
             type="button"
             class="hero-roster-select"
@@ -1625,10 +1624,7 @@ function renderCharacterStatus(state: GameState): string {
               <span class="hero-roster-tier">${escapeHtml(reference.tier)} · ${escapeHtml(reference.role)}</span>
               <span class="hero-roster-check">${escapeHtml(actionLabel)}</span>
               <span class="hero-roster-check">Dash DC ${dashDc}</span>
-              <span class="hero-status-group">
-                <span class="hero-status-label" aria-label="Status: ${status}">${status}</span>
-                ${reservationBadge}
-              </span>
+              <span class="hero-status-label" aria-label="Status: ${status}" ${reservationDescription ? `title="${escapeHtml(reservationDescription)}"` : ''}>${status}</span>
             </span>
             ${lastClaimant ? `<span class="m8-visually-hidden" id="${claimantDescriptionId}">${escapeHtml(LAST_CLAIMANT_TOOLTIP)}</span>` : ''}
           </button>
@@ -1692,11 +1688,14 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
   const position = character?.pos === null || character?.pos === undefined ? 'not on board' : coordinateLabel(character.pos);
   const status = character?.status ?? 'unknown';
   const reservationDescription = restReservationDescription(state, definition.id);
-  const reservationMarkup = reservationDescription
-    ? ` · <span class="character-info-reservation" title="${escapeHtml(reservationDescription)}">RESERVED<span class="m8-visually-hidden"> (${escapeHtml(reservationDescription)})</span></span>`
+  const reserved = character?.status === 'ready' && reservationDescription !== null;
+  const statusLabel = reserved ? 'RESERVED' : status.toUpperCase();
+  const statusClass = character ? ` status-${character.status}${reserved ? ' is-reserved' : ''}` : '';
+  const reservationAnnouncement = reservationDescription
+    ? `<span class="m8-visually-hidden">${escapeHtml(reservationDescription)}</span>`
     : '';
   const lastClaimant = state.lastClaimingCharacterId === definition.id;
-  return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}" id="character-info" data-reference-character="${escapeHtml(definition.id)}" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
+  return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}${statusClass}" id="character-info" data-reference-character="${escapeHtml(definition.id)}" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
     <div class="hero-notebook-heading">
       <div class="hero-portrait-frame">
         <img class="hero-portrait" src="${escapeHtml(reference.portraitUrl)}" alt="${escapeHtml(`${reference.name} pencil portrait`)}" />
@@ -1720,7 +1719,7 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
       <span class="hero-printed-dc">${escapeHtml(reference.dc)}</span>
     </div>
     <p class="hero-rules-reminder">${escapeHtml(reference.reminder)}</p>
-    <p class="hero-live-state"><strong>${escapeHtml(status.toUpperCase())}</strong>${reservationMarkup} · ${escapeHtml(position)}</p>
+    <p class="hero-live-state"><span class="hero-status-label" aria-label="Status: ${escapeHtml(statusLabel)}" ${reservationDescription ? `title="${escapeHtml(reservationDescription)}"` : ''}>${escapeHtml(statusLabel)}</span>${reservationAnnouncement} · ${escapeHtml(position)}</p>
   </section>`;
 }
 

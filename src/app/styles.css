@@ -987,13 +987,15 @@ summary:focus-visible,
   display: grid;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: auto auto;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.3rem;
 }
 
 .core-control-row {
   display: grid;
   min-width: 0;
+  min-height: 0;
+  align-content: start;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.2rem;
 }
@@ -1001,7 +1003,9 @@ summary:focus-visible,
 .situational-control-row {
   display: flex;
   min-width: 0;
+  min-height: 0;
   flex-wrap: wrap;
+  align-content: flex-start;
   align-items: flex-start;
   gap: 0.2rem;
 }
@@ -2035,12 +2039,6 @@ summary:focus-visible,
   white-space: normal;
 }
 
-.character-info-reservation {
-  color: var(--status-reserved-ink);
-  font-size: 0.78rem;
-  font-weight: 750;
-}
-
 .status-location {
   grid-column: 2;
   color: var(--muted);
@@ -2626,10 +2624,6 @@ summary:focus-visible,
     min-height: var(--minimum-target-size);
   }
 
-  .turn-controls-panel .core-control-button {
-    min-height: 3rem;
-  }
-
   .turn-controls-panel > .controls-card {
     grid-template-rows: auto;
   }
@@ -2639,7 +2633,7 @@ summary:focus-visible,
   }
 
   .persistent-controls {
-    grid-template-rows: auto auto;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .turn-controls-panel .core-control-button,
@@ -2651,7 +2645,6 @@ summary:focus-visible,
   }
 
   .turn-controls-panel .core-control-button {
-    min-height: 3rem;
     font-size: 0.76rem;
   }
 
@@ -2778,7 +2771,7 @@ summary:focus-visible,
   }
 
   .persistent-controls {
-    grid-template-rows: auto auto;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .turn-controls-panel .core-control-button,
@@ -2790,7 +2783,6 @@ summary:focus-visible,
   }
 
   .turn-controls-panel .core-control-button {
-    min-height: 3.1rem;
     padding: 0.25rem 0.1rem;
     font-size: 0.72rem;
   }
