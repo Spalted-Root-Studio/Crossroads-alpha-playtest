@@ -125,10 +125,12 @@ interface BalanceProfileRunState {
   exportMessage: string | null;
   exportedProfileCount: number;
 }
+type ActionTypeChoice = 'conceal' | 'pilfer' | 'ward' | 'block' | 'inspire' | 'encore';
 type BoardSelection =
   | { kind: 'command'; command: Command; label: string; style: 'placement' | 'movement' | 'target' }
   | { kind: 'action-character'; characterId: string; label: string; style: 'target' }
-  | { kind: 'copy-character'; characterId: string; label: string; style: 'target' };
+  | { kind: 'copy-character'; characterId: string; label: string; style: 'target' }
+  | { kind: 'pilfer-source-stack'; stackPos: Pos; label: string; style: 'target' };
 
 const STORAGE_KEY = 'crossroads.hot-seat.replay.v1';
 const DISPLAY_PREFERENCES_KEY = 'crossroads.display-preferences.v1';
@@ -142,8 +144,7 @@ const FOCUS_IDENTITY_ATTRIBUTES = [
   'data-history-cursor',
   'data-learning-action',
   'data-board-mode',
-  'data-copy-character',
-  'data-action-character',
+  'data-action-type',
 ] as const;
 const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   textSize: 'standard',
@@ -187,7 +188,9 @@ let commandsForRender: Command[] = [];
 let selectedPlacementCharacterId = '';
 let selectedBoardMode: BoardMode = 'move';
 let selectedActionCharacterId: string | null = null;
+let selectedActionType: ActionTypeChoice | null = null;
 let selectedCopyCharacterId: string | null = null;
+let selectedPilferSourceStackPos: Pos | null = null;
 let inspectedCharacterId: string | null = null;
 let pointerPreviewCharacterId: string | null = null;
 let focusPreviewCharacterId: string | null = null;
@@ -522,6 +525,84 @@ function actionCommands(commands: Command[]): ActionCommand[] {
   return commands.filter((command): command is ActionCommand => command.type === 'action');
 }
 
+function actionTypeOptions(state: GameState): { value: ActionTypeChoice; label: string }[] {
+  const actorId = state.activation?.characterId;
+  let actionId = state.config.characters.find((character) => character.id === actorId)?.action;
+  if (actionId === 'shift') {
+    if (selectedCopyCharacterId === null) return [];
+    actionId = state.config.characters.find((character) => character.id === selectedCopyCharacterId)?.action;
+  }
+  switch (actionId) {
+    case 'deceive':
+      return [
+        { value: 'conceal', label: 'Conceal' },
+        { value: 'pilfer', label: 'Pilfer' },
+      ];
+    case 'ward':
+      return [
+        { value: 'ward', label: 'Ward' },
+        { value: 'block', label: 'Block' },
+      ];
+    case 'inspire':
+      return [
+        { value: 'inspire', label: 'Inspire' },
+        { value: 'encore', label: 'Encore' },
+      ];
+    default:
+      return [];
+  }
+}
+
+function actionTypeForCommand(state: GameState, command: ActionCommand): ActionTypeChoice | null {
+  const actorId = state.activation?.characterId;
+  let actionId = state.config.characters.find((character) => character.id === actorId)?.action;
+  let target: Record<string, unknown> = command.target;
+  if (actionId === 'shift') {
+    const sourceId =
+      typeof command.target.copyCharacterId === 'string' ? command.target.copyCharacterId : selectedCopyCharacterId;
+    actionId = sourceId
+      ? state.config.characters.find((character) => character.id === sourceId)?.action
+      : undefined;
+    const copiedTarget = command.target.copiedTarget;
+    if (typeof copiedTarget === 'object' && copiedTarget !== null && !Array.isArray(copiedTarget)) {
+      target = copiedTarget as Record<string, unknown>;
+    }
+  }
+  if (actionId === 'deceive') return target.operation === 'pilfer' ? 'pilfer' : 'conceal';
+  if (actionId === 'ward') return target.operation === 'block' ? 'block' : 'ward';
+  if (actionId === 'inspire') {
+    const targetId = typeof target.characterId === 'string' ? target.characterId : null;
+    return targetId && state.characters[targetId]?.status === 'exhausted' ? 'encore' : 'inspire';
+  }
+  return null;
+}
+
+function effectiveActionTarget(state: GameState, command: ActionCommand): Record<string, unknown> {
+  const activeAction = state.config.characters.find((character) => character.id === state.activation?.characterId)?.action;
+  const copiedTarget = command.target.copiedTarget;
+  return activeAction === 'shift' &&
+    typeof copiedTarget === 'object' &&
+    copiedTarget !== null &&
+    !Array.isArray(copiedTarget)
+    ? copiedTarget as Record<string, unknown>
+    : command.target;
+}
+
+function legalActionTypeOptions(
+  state: GameState,
+  commands: Command[],
+): Array<{ value: ActionTypeChoice; label: string; enabled: boolean }> {
+  const actions = actionCommands(commands);
+  return actionTypeOptions(state).map((option) => ({
+    ...option,
+    enabled: actions.some((command) => actionTypeForCommand(state, command) === option.value),
+  }));
+}
+
+function isActionTypeChoice(value: string): value is ActionTypeChoice {
+  return ['conceal', 'pilfer', 'ward', 'block', 'inspire', 'encore'].includes(value);
+}
+
 function prepareBoardSelections(state: GameState, commands: Command[]): void {
   boardPositionsForRender = new Map();
   boardSegmentsForRender = new Map();
@@ -570,8 +651,12 @@ function prepareBoardSelections(state: GameState, commands: Command[]): void {
   if (!modes.includes(selectedBoardMode)) {
     selectedBoardMode = modes[0] ?? 'move';
     selectedActionCharacterId = null;
+    selectedActionType = null;
+    selectedPilferSourceStackPos = null;
   }
   if (selectedBoardMode !== 'action') {
+    selectedActionType = null;
+    selectedPilferSourceStackPos = null;
     for (const command of commands) {
       if (command.type === selectedBoardMode && 'to' in command && command.to !== null) {
         boardPositionsForRender.set(command.to, {
@@ -582,7 +667,68 @@ function prepareBoardSelections(state: GameState, commands: Command[]): void {
     return;
   }
 
-  const actions = actionCommands(commands);
+  let actions = actionCommands(commands);
+  const actionTypes = legalActionTypeOptions(state, commands);
+  if (actionTypes.length > 0) {
+    if (selectedActionType && !actionTypes.some((option) => option.value === selectedActionType && option.enabled)) {
+      selectedActionType = null;
+      selectedPilferSourceStackPos = null;
+    }
+    if (selectedActionType === null) return;
+    actions = actions.filter((command) => actionTypeForCommand(state, command) === selectedActionType);
+  } else {
+    selectedActionType = null;
+    selectedPilferSourceStackPos = null;
+  }
+
+  if (selectedActionType === 'pilfer') {
+    const pilferTargets = actions.filter(
+      (command) => {
+        const target = effectiveActionTarget(state, command);
+        return (
+          target.operation === 'pilfer' &&
+          typeof target.fromStackPos === 'number' &&
+          typeof target.toStackPos === 'number'
+        );
+      },
+    );
+    if (
+      selectedPilferSourceStackPos !== null &&
+      !pilferTargets.some((command) => command.target.fromStackPos === selectedPilferSourceStackPos)
+    ) {
+      selectedPilferSourceStackPos = null;
+    }
+    if (selectedPilferSourceStackPos === null) {
+      const sourcePositions = [
+        ...new Set(pilferTargets.map((command) => Number(effectiveActionTarget(state, command).fromStackPos))),
+      ];
+      for (const sourcePos of sourcePositions) {
+        const stackIndex = state.stacks.findIndex((stack) => stack.pos === sourcePos);
+        const stackName = STACK_NAMES[stackIndex] ?? 'stack';
+        boardPositionsForRender.set(sourcePos, {
+          kind: 'pilfer-source-stack',
+          stackPos: sourcePos,
+          label: `Choose ${stackName} at ${coordinateLabel(sourcePos)} as Pilfer source`,
+          style: 'target',
+        });
+      }
+      return;
+    }
+    for (const command of pilferTargets) {
+      const target = effectiveActionTarget(state, command);
+      if (target.fromStackPos !== selectedPilferSourceStackPos) continue;
+      const destination = Number(target.toStackPos);
+      boardPositionsForRender.set(destination, {
+        kind: 'command',
+        command,
+        label: commandLabel(state, command),
+        style: 'target',
+      });
+    }
+    return;
+  }
+  selectedPilferSourceStackPos = null;
+
   const copyIds = [
     ...new Set(
       actions.flatMap((command) =>
@@ -607,9 +753,38 @@ function prepareBoardSelections(state: GameState, commands: Command[]): void {
     }
     for (const command of actions) {
       if (command.target.copyCharacterId !== selectedCopyCharacterId) continue;
-      const rawTarget = command.target.copiedTarget;
-      if (typeof rawTarget !== 'object' || rawTarget === null || Array.isArray(rawTarget)) continue;
-      const copiedTarget = rawTarget as Record<string, unknown>;
+      const copiedTarget = effectiveActionTarget(state, command);
+      if (typeof copiedTarget.characterId === 'string') {
+        const targetId = copiedTarget.characterId;
+        const position = state.characters[targetId]?.pos;
+        if (typeof copiedTarget.to === 'number') {
+          if (selectedActionCharacterId === null) {
+            if (position === null || position === undefined) continue;
+            boardPositionsForRender.set(position, {
+              kind: 'action-character',
+              characterId: targetId,
+              label: `${actionName(state)}: select ${characterName(state, targetId)} at ${coordinateLabel(position)}`,
+              style: 'target',
+            });
+          } else if (targetId === selectedActionCharacterId) {
+            boardPositionsForRender.set(copiedTarget.to, {
+              kind: 'command',
+              command,
+              label: commandLabel(state, command),
+              style: 'target',
+            });
+          }
+          continue;
+        }
+        if (position === null || position === undefined) continue;
+        boardPositionsForRender.set(position, {
+          kind: 'command',
+          command,
+          label: commandLabel(state, command),
+          style: 'target',
+        });
+        continue;
+      }
       if (typeof copiedTarget.to === 'number') {
         boardPositionsForRender.set(copiedTarget.to, {
           kind: 'command',
@@ -626,15 +801,6 @@ function prepareBoardSelections(state: GameState, commands: Command[]): void {
         });
       } else if (typeof copiedTarget.stackPos === 'number') {
         boardPositionsForRender.set(copiedTarget.stackPos, {
-          kind: 'command',
-          command,
-          label: commandLabel(state, command),
-          style: 'target',
-        });
-      } else if (typeof copiedTarget.characterId === 'string') {
-        const position = state.characters[copiedTarget.characterId]?.pos;
-        if (position === null || position === undefined) continue;
-        boardPositionsForRender.set(position, {
           kind: 'command',
           command,
           label: commandLabel(state, command),
@@ -1066,14 +1232,6 @@ function renderSelectionControls(state: GameState, commands: Command[]): string 
   </div>`;
 }
 
-function renderCommandDetails(state: GameState, commands: Command[], summary: string): string {
-  if (commands.length === 0) return '';
-  return `<details class="command-details">
-    <summary>${escapeHtml(summary)}</summary>
-    <div class="command-list">${commands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>
-  </details>`;
-}
-
 function renderBarrierControls(state: GameState, commands: Command[]): string {
   const legal = commands.filter((command): command is Extract<Command, { type: 'placeBarrier' }> => command.type === 'placeBarrier');
   if (legal.length === 0) {
@@ -1081,78 +1239,8 @@ function renderBarrierControls(state: GameState, commands: Command[]): string {
   }
   return `<div class="control-stack">
     <p class="progress-label">Barrier cap: ${state.barrierCap} · placed: ${state.barriers.length}</p>
-    <p class="field-hint">Choose a highlighted segment away from a crossing. Crossing diagonals are separate choices.</p>
-    ${renderCommandDetails(state, legal, 'List legal barrier segments')}
+    <p class="field-hint">${legal.length} legal segments are highlighted on the board. Choose a segment away from a crossing; crossing diagonals are separate.</p>
   </div>`;
-}
-
-function renderActivationControls(state: GameState, commands: Command[]): string {
-  const actions = actionCommands(commands);
-  const activeCharacterId = state.activation?.characterId ?? '';
-  const activeCharacter = state.config.characters.find((character) => character.id === activeCharacterId);
-  const activeActionId = activeCharacter?.action;
-  const isShift = activeActionId === 'shift';
-  const copyIds = [
-    ...new Set(
-      actions.flatMap((command) =>
-        typeof command.target.copyCharacterId === 'string' ? [command.target.copyCharacterId] : [],
-      ),
-    ),
-  ];
-  const copyActions = isShift && selectedCopyCharacterId
-    ? actions.filter((command) => command.target.copyCharacterId === selectedCopyCharacterId)
-    : [];
-  const copyControls = isShift
-    ? selectedCopyCharacterId
-      ? `<div class="selected-action-target">
-          <p>Copying <strong>${escapeHtml(characterName(state, selectedCopyCharacterId))}</strong>’s Action.</p>
-          <button type="button" class="secondary-button" data-copy-character-clear>Choose another character</button>
-        </div>`
-      : `<p>Choose an in-play character whose Action Shift can copy:</p>
-          <div class="command-list">${copyIds
-            .map(
-              (id) =>
-                `<button type="button" class="command-button" data-copy-character="${escapeHtml(id)}">Choose ${escapeHtml(characterName(state, id))}</button>`,
-            )
-            .join('')}</div>`
-    : '';
-  const offBoardIds = [...new Set(actions.flatMap((command) => {
-    const id = command.target.characterId;
-    return typeof id === 'string' && state.characters[id]?.pos === null ? [id] : [];
-  }))];
-  const offBoardChoices = selectedBoardMode === 'action' && selectedActionCharacterId === null
-    ? offBoardIds.map((id) => `<button type="button" class="command-button" data-action-character="${escapeHtml(id)}">Choose ${escapeHtml(characterName(state, id))}</button>`).join('')
-    : '';
-  const withoutDestination = selectedActionCharacterId
-    ? actions.find(
-        (command) =>
-          command.target.characterId === selectedActionCharacterId && command.target.to === undefined,
-      )
-    : undefined;
-  const selectedTargetControls = selectedBoardMode === 'action' && selectedActionCharacterId
-    ? `<div class="selected-action-target">
-        <p>Target: <strong>${escapeHtml(characterName(state, selectedActionCharacterId))}</strong></p>
-        ${withoutDestination ? commandButton(withoutDestination, commandLabel(state, withoutDestination)) : ''}
-        <button type="button" class="secondary-button" data-ui-action="clear-action-target">Choose another target</button>
-      </div>`
-    : '';
-  const actionGroup = actions.length && selectedBoardMode === 'action'
-    ? `<section class="choice-group">
-        <h4>Action: ${escapeHtml(actionName(state))}</h4>
-        ${copyControls}
-        ${offBoardChoices ? `<p>Choose a character not on the board:</p><div class="command-list">${offBoardChoices}</div>` : ''}
-        ${selectedTargetControls}
-        ${renderCommandDetails(state, isShift && selectedCopyCharacterId ? copyActions : actions, 'List legal Action choices')}
-      </section>`
-    : '';
-  const checkGroup = !state.config.manualDice && (actions.length || commands.some((command) => command.type === 'dash'))
-    ? '<p class="field-hint">The engine rolls a seeded d20 for each Action or Dash.</p>'
-    : '';
-  const modeHelp = boardModes(commands).length
-    ? '<p class="field-hint">Choose a core mode; the board highlights legal destinations. Expand Action choices for text alternatives.</p>'
-    : '';
-  const groups = `${checkGroup}${actionGroup}${modeHelp}`;
-  return groups || '<p class="empty-note">No additional controls are available for this activation.</p>';
 }
 
 function renderTradeDetails(state: GameState): string {
@@ -1177,7 +1265,7 @@ function renderPhaseControls(state: GameState, commands: Command[]): string {
     case 'turn':
       return '';
     case 'activation':
-      return renderActivationControls(state, commands);
+      return '';
     case 'trade':
       return renderTradeDetails(state);
     case 'restore':
@@ -1261,6 +1349,44 @@ function renderTradeControls(state: GameState, commands: Command[], botTurn: boo
   );
 }
 
+function renderActionTypeControls(state: GameState, commands: Command[], botTurn: boolean): string[] {
+  if (selectedBoardMode !== 'action') return [];
+  return legalActionTypeOptions(state, commands).map((option) => {
+    const enabled = option.enabled && !botTurn;
+    const selected = selectedActionType === option.value;
+    return `<button type="button" class="command-button situational-control-button ${selected ? 'is-selected' : ''}" data-action-type="${option.value}" aria-pressed="${selected}" ${enabled ? '' : 'disabled aria-disabled="true"'}>${escapeHtml(option.label)}</button>`;
+  });
+}
+
+function renderLegalHeroTargetSummary(state: GameState, commands: Command[]): string {
+  if (selectedBoardMode !== 'action') return '';
+  if (selectedActionCharacterId !== null) {
+    return `<p class="legal-hero-target-summary">Target: ${escapeHtml(characterName(state, selectedActionCharacterId))}; choose a highlighted destination.</p>`;
+  }
+  const actions = actionCommands(commands).filter(
+    (command) =>
+      (selectedActionType === null || actionTypeForCommand(state, command) === selectedActionType) &&
+      (selectedCopyCharacterId === null || command.target.copyCharacterId === selectedCopyCharacterId),
+  );
+  const actionId = state.config.characters.find((character) => character.id === state.activation?.characterId)?.action;
+  const heroIds = actionId === 'shift' && selectedCopyCharacterId === null
+    ? actions.flatMap((command) =>
+        typeof command.target.copyCharacterId === 'string' ? [command.target.copyCharacterId] : [],
+      )
+    : actions.flatMap((command) => {
+        const target = actionId === 'shift' ? command.target.copiedTarget : command.target;
+        if (typeof target !== 'object' || target === null || Array.isArray(target)) return [];
+        const heroId = (target as Record<string, unknown>).characterId;
+        return typeof heroId === 'string' ? [heroId] : [];
+      });
+  const uniqueIds = [...new Set(heroIds)];
+  if (uniqueIds.length === 0) return '';
+  const names = uniqueIds.map((id) => characterName(state, id));
+  const offBoard = uniqueIds.some((id) => state.characters[id]?.pos === null);
+  const label = actionId === 'shift' && selectedCopyCharacterId === null ? 'Legal source Heroes' : 'Legal Heroes';
+  return `<p class="legal-hero-target-summary">${escapeHtml(`${label}: ${names.join(', ')}${offBoard ? ' (off-board targets are chosen from the roster)' : ''}.`)}</p>`;
+}
+
 function renderSituationalControls(state: GameState, commands: Command[], botTurn: boolean): string {
   const choices: string[] = [];
   if (state.phase === 'selectCharacters') {
@@ -1293,6 +1419,7 @@ function renderSituationalControls(state: GameState, commands: Command[], botTur
       if (commands.some((candidate) => candidate.type === 'dash')) {
         choices.push(commandChoice('dash', 'Forfeit Dash', (candidate) => candidate.type === 'dash' && candidate.to === null));
       }
+      choices.push(...renderActionTypeControls(state, commands, botTurn));
       if (
         !botTurn &&
         state.config.manualDice &&
@@ -1300,6 +1427,8 @@ function renderSituationalControls(state: GameState, commands: Command[], botTur
       ) {
         choices.push(`<label class="situational-dice-field" for="manual-roll">Physical d20 result<input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" /></label>`);
       }
+      const legalHeroes = renderLegalHeroTargetSummary(state, commands);
+      if (legalHeroes) choices.push(legalHeroes);
     } else {
       choices.push(commandChoice('endActivation', 'End activation'));
     }
@@ -1312,6 +1441,7 @@ function renderSituationalControls(state: GameState, commands: Command[], botTur
 }
 
 function renderPersistentControls(state: GameState, commands: Command[], botTurn: boolean): string {
+  if (state.phase === 'gameOver') return renderFinalScoreSheet(state);
   return `<div class="persistent-controls">
     ${renderCoreControls(state, commands, botTurn)}
     ${renderSituationalControls(state, commands, botTurn)}
@@ -1335,7 +1465,11 @@ function renderScores(state: GameState, headingId = 'scores-title'): string {
   const rows = isTeamMatch
     ? matchStandings(state.config, state.players).map((standing) => {
         const members = standing.playerIndices.map((index) => state.players[index]!.name).join(' & ');
-        const active = state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && standing.index === currentGroup;
+        const active =
+          state.phase !== 'placeCharacters' &&
+          state.phase !== 'placeBarriers' &&
+          state.phase !== 'gameOver' &&
+          standing.index === currentGroup;
         return `<tr class="${active ? 'current-player' : ''}">
           <th scope="row">${escapeHtml(`${standing.label} (${members})`)}${active ? '<span class="sr-only">, current team</span>' : ''}</th>
           <td>${standing.score}</td><td>${standing.cards}</td>
@@ -1344,8 +1478,8 @@ function renderScores(state: GameState, headingId = 'scores-title'): string {
     : state.players
         .map(
           (player, index) =>
-            `<tr class="${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.currentPlayer === index ? 'current-player' : ''}">
-            <th scope="row">${escapeHtml(playerLabel(state, index))}${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.currentPlayer === index ? '<span class="sr-only">, current player</span>' : ''}</th>
+            `<tr class="${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.phase !== 'gameOver' && state.currentPlayer === index ? 'current-player' : ''}">
+            <th scope="row">${escapeHtml(playerLabel(state, index))}${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.phase !== 'gameOver' && state.currentPlayer === index ? '<span class="sr-only">, current player</span>' : ''}</th>
               <td>${player.score}</td><td>${player.claimed.length}</td>
             </tr>`,
         )
@@ -1356,6 +1490,36 @@ function renderScores(state: GameState, headingId = 'scores-title'): string {
       <thead><tr><th>${isTeamMatch ? 'Team' : 'Player'}</th><th>Points</th><th>Cards</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
+  </section>`;
+}
+
+function renderFinalScoreSheet(state: GameState): string {
+  const result = state.result;
+  if (!result) throw new Error('A completed game must include its authoritative result.');
+  const winnerIndices = new Set(result.winners);
+  const winners =
+    state.config.matchMode === 'teams'
+      ? matchStandings(state.config, state.players)
+          .filter((standing) => standing.playerIndices.some((index) => winnerIndices.has(index)))
+          .map((standing) => {
+            const members = standing.playerIndices.map((index) => state.players[index]!.name).join(' & ');
+            return `${standing.label} (${members})`;
+          })
+      : result.winners.map((index) => {
+          const winner = state.players[index];
+          if (!winner) throw new Error(`The final result names missing player ${index}.`);
+          return winner.name;
+        });
+  const winnerText =
+    winners.length === 0
+      ? 'Draw - no winner was recorded.'
+      : winners.length === 1
+        ? `${winners[0]} wins.`
+        : `Tie: ${winners.join(' & ')} share victory.`;
+  return `<section class="final-score-sheet" aria-labelledby="final-score-winner">
+    <p class="eyebrow">Final score</p>
+    <h3 class="final-score-winner" id="final-score-winner">${escapeHtml(winnerText)}</h3>
+    ${renderScores(state, 'final-score-table-title')}
   </section>`;
 }
 
@@ -1780,18 +1944,27 @@ function boardInstruction(state: GameState, commands: Command[]): string {
     return `Choose a highlighted Dash destination before rolling against DC ${dc}${stride}, or forfeit Dash in the controls.`;
   }
   if (selectedBoardMode === 'bonusMove') return 'Select a highlighted bonus destination or decline the bonus in the controls.';
+  const actionTypes = legalActionTypeOptions(state, commands);
+  if (selectedBoardMode === 'action' && actionTypes.length > 0 && selectedActionType === null) {
+    return `Choose ${actionTypes.map((option) => option.label).join(' or ')} in the controls, then select a highlighted board choice.`;
+  }
+  if (selectedActionType === 'pilfer') {
+    return selectedPilferSourceStackPos === null
+      ? 'Select a highlighted stack as the Pilfer source.'
+      : 'Select a highlighted destination stack for Pilfer.';
+  }
   if (actionName(state) === 'Shift' && selectedCopyCharacterId === null) {
     return 'Select a highlighted in-play character whose Action Shift can copy.';
   }
   if (actionName(state) === 'Shift' && selectedCopyCharacterId !== null) {
-    return 'Select one of the copied Action’s highlighted targets or destinations, or use its legal command list.';
+    return 'Select one of the copied Action’s highlighted targets or destinations.';
   }
   if (selectedActionCharacterId) {
     return `Choose a highlighted destination for ${characterName(state, selectedActionCharacterId)} before rolling.`;
   }
   if (boardSegmentsForRender.size > 0) return 'Select a highlighted legal Action segment.';
   if (boardPositionsForRender.size > 0) return 'Select a highlighted Action target on the board.';
-  return 'Choose an eligible character in the controls to show destinations on the board.';
+  return 'Select an eligible Hero from the roster when the target is off the board, or choose a highlighted Action target.';
 }
 
 function renderGame(): string {
@@ -1812,7 +1985,7 @@ function renderGame(): string {
     <section class="board-column" aria-label="Game board">
       <section class="card board-card">
         <div class="board-viewport" role="group" aria-label="Board interaction" aria-describedby="board-instruction" tabindex="-1">${board}</div>
-        <p class="board-help sr-only" id="board-instruction">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
+        <p class="board-help sr-only" id="board-instruction">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse highlighted board choices, then Enter or Space to select. Action types and setup options appear in Game controls.</p>
       </section>
     </section>
     <section class="turn-controls-panel" aria-label="Turn information and game controls">
@@ -2238,13 +2411,10 @@ function renderLearningPanel(): string {
 }
 
 function botControlsMarkup(state: GameState): string {
-  if (!hasBotSeats(state.config)) return '';
+  if (!hasBotSeats(state.config) || state.phase === 'gameOver') return '';
   const player = decisionPlayerIndex(state);
   const seat = seatForPlayer(state.config, player);
-  const gameOver = state.phase === 'gameOver';
-  const status = gameOver
-    ? 'Game complete.'
-    : seat.controller === 'human'
+  const status = seat.controller === 'human'
       ? autoplayBots
         ? `Waiting for ${playerLabel(state, player)}; autoplay is on.`
         : `Waiting for ${playerLabel(state, player)}; autoplay is paused.`
@@ -2253,7 +2423,7 @@ function botControlsMarkup(state: GameState): string {
         : `Autoplay paused; next ${playerLabel(state, player)}.`;
   return `<section class="bot-playback-controls" role="group" aria-label="Bot playback controls">
     <span id="bot-playback-status" role="status" aria-live="polite">${escapeHtml(status)}</span>
-    <button type="button" class="toolbar-button" data-ui-action="toggle-bot-autoplay" ${gameOver ? 'disabled' : ''}>${autoplayBots ? 'Pause autoplay' : 'Resume autoplay'}</button>
+    <button type="button" class="toolbar-button" data-ui-action="toggle-bot-autoplay">${autoplayBots ? 'Pause autoplay' : 'Resume autoplay'}</button>
   </section>`;
 }
 
@@ -2424,7 +2594,7 @@ function announceGameState(): void {
     latestEvent ? `Latest event: ${latestEvent}` : '',
   ].filter(Boolean);
   const announcement = parts.join(' ');
-  const signature = `${session.config.seed}:${session.cursor}:${state.phase}:${decisionPlayerIndex(state)}:${state.activation?.characterId ?? ''}:${selectedBoardMode}:${selectedPlacementCharacterId}:${selectedActionCharacterId ?? ''}:${selectedCopyCharacterId ?? ''}:${announcement}`;
+  const signature = `${session.config.seed}:${session.cursor}:${state.phase}:${decisionPlayerIndex(state)}:${state.activation?.characterId ?? ''}:${selectedBoardMode}:${selectedPlacementCharacterId}:${selectedActionCharacterId ?? ''}:${selectedActionType ?? ''}:${selectedCopyCharacterId ?? ''}:${selectedPilferSourceStackPos ?? ''}:${announcement}`;
   if (signature === lastAnnouncedGameState) return;
   lastAnnouncedGameState = signature;
   gameAnnouncement.textContent = announcement;
@@ -2437,7 +2607,9 @@ function setFeedback(kind: 'status' | 'error', text: string): void {
 function resetBoardSelection(): void {
   selectedBoardMode = 'move';
   selectedActionCharacterId = null;
+  selectedActionType = null;
   selectedCopyCharacterId = null;
+  selectedPilferSourceStackPos = null;
   boardActivatedCharacterId = null;
   manualRollValue = '10';
 }
@@ -2656,10 +2828,6 @@ function executeUiAction(action: string): void {
         else clearBotTimer();
         render({ focus: '[data-ui-action="toggle-bot-autoplay"]' });
         return;
-      case 'clear-action-target':
-        selectedActionCharacterId = null;
-        render({ focus: BOARD_FOCUS });
-        return;
       case 'new':
         if (session && !window.confirm('Start a new game? The current in-memory game will be replaced.')) return;
         clearBotTimer();
@@ -2708,6 +2876,9 @@ function chooseBoardSelection(selection: BoardSelection): void {
     ) {
       boardActivatedCharacterId = activatedCharacterId;
     }
+  } else if (selection.kind === 'pilfer-source-stack') {
+    selectedPilferSourceStackPos = selection.stackPos;
+    render({ focus: BOARD_FOCUS });
   } else if (selection.kind === 'copy-character') {
     selectedCopyCharacterId = selection.characterId;
     selectedActionCharacterId = null;
@@ -2905,48 +3076,41 @@ app.addEventListener('click', (event) => {
     executeUiAction(uiAction.dataset.uiAction);
     return;
   }
+  const actionType = target.closest<HTMLElement>('[data-action-type]')?.dataset.actionType;
+  if (
+    actionType &&
+    isActionTypeChoice(actionType) &&
+    session?.state.phase === 'activation' &&
+    selectedBoardMode === 'action' &&
+    legalActionTypeOptions(session.state, commandsForRender).some(
+      (option) => option.value === actionType && option.enabled,
+    )
+  ) {
+    selectedActionType = actionType;
+    selectedActionCharacterId = null;
+    selectedPilferSourceStackPos = null;
+    render({ focus: BOARD_FOCUS });
+    return;
+  }
   const modeButton = target.closest<HTMLElement>('[data-board-mode]');
   const mode = modeButton?.dataset.boardMode;
   if (mode && isBoardMode(mode) && boardModes(commandsForRender).includes(mode)) {
     selectedBoardMode = mode;
     selectedActionCharacterId = null;
+    selectedActionType = null;
     selectedCopyCharacterId = null;
-    render({ focus: BOARD_FOCUS });
-    return;
-  }
-  const copyClear = target.closest<HTMLElement>('[data-copy-character-clear]');
-  if (copyClear) {
-    selectedCopyCharacterId = null;
-    selectedActionCharacterId = null;
-    render({ focus: BOARD_FOCUS });
-    return;
-  }
-  const copyChoice = target.closest<HTMLElement>('[data-copy-character]');
-  const copyId = copyChoice?.dataset.copyCharacter;
-  if (
-    copyId &&
-    selectedBoardMode === 'action' &&
-    actionCommands(commandsForRender).some((command) => command.target.copyCharacterId === copyId)
-  ) {
-    selectedCopyCharacterId = copyId;
-    selectedActionCharacterId = null;
-    inspectedCharacterId = copyId;
-    render({ focus: BOARD_FOCUS });
-    return;
-  }
-  const actionChoice = target.closest<HTMLElement>('[data-action-character]');
-  const actionId = actionChoice?.dataset.actionCharacter;
-  if (actionId && selectedBoardMode === 'action' && actionCommands(commandsForRender).some(
-    (command) => command.target.characterId === actionId,
-  )) {
-    selectedActionCharacterId = actionId;
-    inspectedCharacterId = actionId;
+    selectedPilferSourceStackPos = null;
     render({ focus: BOARD_FOCUS });
     return;
   }
   const boardPosition = target.closest<SVGElement>('[data-board-pos]');
   if (boardPosition?.dataset.boardPos !== undefined) {
     const position = Number(boardPosition.dataset.boardPos);
+    const selection = boardPositionsForRender.get(position);
+    if (selection) {
+      chooseBoardSelection(selection);
+      return;
+    }
     if (
       boardActivatedCharacterId &&
       session?.state.characters[boardActivatedCharacterId]?.pos === position &&
@@ -2954,8 +3118,6 @@ app.addEventListener('click', (event) => {
     ) {
       return;
     }
-    const selection = boardPositionsForRender.get(position);
-    if (selection) chooseBoardSelection(selection);
     return;
   }
   const boardSegment = target.closest<SVGElement>('[data-board-seg]');
@@ -2967,9 +3129,31 @@ app.addEventListener('click', (event) => {
   const inspection = target.closest<Element>('[data-inspect-character]');
   const inspectedId = inspection?.getAttribute('data-inspect-character');
   if (inspectedId && session?.state.characters[inspectedId]) {
+    const state = session.state;
+    const actionTargetIsLegal =
+      selectedBoardMode === 'action' &&
+      actionCommands(commandsForRender).some((command) => {
+        if (selectedActionType !== null && actionTypeForCommand(state, command) !== selectedActionType) return false;
+        if (command.target.characterId === inspectedId) return true;
+        if (selectedCopyCharacterId === null || command.target.copyCharacterId !== selectedCopyCharacterId) return false;
+        const copiedTarget = command.target.copiedTarget;
+        return (
+          typeof copiedTarget === 'object' &&
+          copiedTarget !== null &&
+          !Array.isArray(copiedTarget) &&
+          (copiedTarget as Record<string, unknown>).characterId === inspectedId
+        );
+      });
+    if (state.phase === 'activation' && state.characters[inspectedId]?.pos === null && actionTargetIsLegal) {
+      selectedActionCharacterId = inspectedId;
+      inspectedCharacterId = inspectedId;
+      announceSelectedHero(state, inspectedId);
+      render({ focus: BOARD_FOCUS });
+      return;
+    }
     if (undoBoardActivation(inspectedId)) return;
     inspectedCharacterId = inspectedId;
-    announceSelectedHero(session.state, inspectedId);
+    announceSelectedHero(state, inspectedId);
     const focusTarget = inspection?.classList.contains('hero-roster-select')
       ? `#hero-roster-${inspectedId}`
       : '#character-info';
