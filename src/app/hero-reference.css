@@ -120,15 +120,38 @@
   font-weight: 600;
 }
 
+.hero-status-group {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem;
+  margin-top: 0.15rem;
+}
+
 .hero-status-label {
   justify-self: start;
-  margin-top: 0.15rem;
+  margin: 0;
   padding: 0.08rem 0.35rem;
   border: 1px solid currentColor;
   border-radius: 0.2rem;
   font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.04em;
+}
+
+.hero-reservation-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.3rem;
+  border: 1px solid var(--status-reserved-ink);
+  border-radius: 0.2rem;
+  color: var(--status-reserved-ink);
+  background: var(--paper-highlight);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
 }
 
 .status-exhausted .hero-status-label {
@@ -615,10 +638,11 @@
     white-space: normal;
   }
 
-  .hero-status-label {
+  .hero-status-group {
     grid-column: 2;
     grid-row: 1;
     justify-self: end;
+    justify-content: flex-end;
     margin: 0;
   }
 

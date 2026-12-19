@@ -1887,16 +1887,6 @@ summary:focus-visible,
   gap: 0.15rem;
 }
 
-.final-score-winner {
-  min-width: 0;
-  margin: 0;
-  color: var(--text-on-wood);
-  font-family: var(--font-display);
-  font-size: clamp(0.82rem, 1vw, 1rem);
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-
 .final-score-sheet .score-card {
   min-width: 0;
   margin: 0;
@@ -1914,25 +1904,61 @@ summary:focus-visible,
 }
 
 .final-score-sheet .score-card .table-scroll {
-  max-height: 6rem;
-  overflow: auto;
-  overscroll-behavior: contain;
+  min-width: 0;
+  max-height: none;
+  overflow: visible;
 }
 
 .final-score-sheet .score-card table {
+  min-width: 0;
+  table-layout: fixed;
   font-size: 0.68rem;
+  line-height: 1.05;
+}
+
+.final-score-sheet .score-card th:first-child,
+.final-score-sheet .score-card td:first-child {
+  width: 60%;
+}
+
+.final-score-sheet .score-card th:not(:first-child),
+.final-score-sheet .score-card td:not(:first-child) {
+  width: 20%;
 }
 
 .final-score-sheet .score-card th,
 .final-score-sheet .score-card td {
-  padding: 0.12rem 0.25rem;
+  padding: 0.03rem 0.2rem;
   border-bottom-color: var(--wood-separator);
   color: var(--text-on-wood);
+  overflow-wrap: anywhere;
 }
 
 .final-score-sheet .score-card thead th {
   color: var(--text-on-wood-muted);
   font-size: 0.6rem;
+}
+
+.score-winner-marker {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  padding: 0.02rem 0.22rem;
+  border: 1px solid var(--brass-300);
+  border-radius: var(--radius-pill);
+  color: var(--focus-on-wood);
+  background: rgb(255 226 148 / 10%);
+  font-size: 0.55rem;
+  font-weight: 850;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.score-result-caption {
+  padding-bottom: 0.1rem;
+  color: var(--focus-on-wood);
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-align: left;
 }
 
 .current-player {

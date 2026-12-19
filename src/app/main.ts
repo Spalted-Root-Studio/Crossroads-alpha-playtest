@@ -15,6 +15,7 @@ import {
   matchGroupIndexForPlayer,
   matchGroups,
   matchStandings,
+  restReservationOwner,
   seatForPlayer,
   segEnds,
   xy,
@@ -1446,28 +1447,47 @@ function renderPersistentControls(state: GameState, commands: Command[], botTurn
 
 function renderPromptDetail(state: GameState): string {
   const prompt = promptFor(state);
-  return `<section class="turn-prompt">
+  const setupStage =
+    state.phase === 'selectCharacters' ||
+    state.phase === 'placeCharacters' ||
+    state.phase === 'placeBarriers';
+  const focusAttributes = setupStage
+    ? ' id="turn-prompt" tabindex="-1" aria-labelledby="turn-prompt-title"'
+    : '';
+  const title = setupStage
+    ? `<h2 class="sr-only" id="turn-prompt-title">${escapeHtml(prompt.title)}</h2>`
+    : `<h2 id="turn-prompt" tabindex="-1">${escapeHtml(prompt.title)}</h2>`;
+  return `<section class="turn-prompt"${focusAttributes}>
     <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(state.phase)}`}</div>
-    <h2 id="turn-prompt" tabindex="-1">${escapeHtml(prompt.title)}</h2>
+    ${title}
     <p>${escapeHtml(prompt.detail)}</p>
     ${state.provisionalEnd ? '<p class="provisional-warning">The final card has been claimed; the engine is waiting for the pending Action.</p>' : ''}
     ${botControlsMarkup(state)}
   </section>`;
 }
 
-function renderScores(state: GameState, headingId = 'scores-title'): string {
+function renderScores(state: GameState, headingId = 'scores-title', headingClass = ''): string {
   const isTeamMatch = state.config.matchMode === 'teams';
   const currentGroup = isTeamMatch ? matchGroupIndexForPlayer(state.config, state.currentPlayer) : -1;
+  const winnerIndices = new Set(state.phase === 'gameOver' ? state.result?.winners ?? [] : []);
+  const headingClassAttribute = headingClass ? ` class="${headingClass}"` : '';
+  const winnerMarker = (winner: boolean) =>
+    winner ? '<span class="score-winner-marker">Winner</span>' : '';
+  const drawCaption =
+    state.phase === 'gameOver' && state.result?.winners.length === 0
+      ? '<caption class="score-result-caption">Draw</caption>'
+      : '';
   const rows = isTeamMatch
     ? matchStandings(state.config, state.players).map((standing) => {
         const members = standing.playerIndices.map((index) => state.players[index]!.name).join(' & ');
+        const winner = standing.playerIndices.some((index) => winnerIndices.has(index));
         const active =
           state.phase !== 'placeCharacters' &&
           state.phase !== 'placeBarriers' &&
           state.phase !== 'gameOver' &&
           standing.index === currentGroup;
         return `<tr class="${active ? 'current-player' : ''}">
-          <th scope="row">${escapeHtml(`${standing.label} (${members})`)}${active ? '<span class="sr-only">, current team</span>' : ''}</th>
+          <th scope="row">${escapeHtml(`${standing.label} (${members})`)}${winnerMarker(winner)}${active ? '<span class="sr-only">, current team</span>' : ''}</th>
           <td>${standing.score}</td><td>${standing.cards}</td>
         </tr>`;
       }).join('')
@@ -1475,14 +1495,15 @@ function renderScores(state: GameState, headingId = 'scores-title'): string {
         .map(
           (player, index) =>
             `<tr class="${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.phase !== 'gameOver' && state.currentPlayer === index ? 'current-player' : ''}">
-            <th scope="row">${escapeHtml(playerLabel(state, index))}${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.phase !== 'gameOver' && state.currentPlayer === index ? '<span class="sr-only">, current player</span>' : ''}</th>
+            <th scope="row">${escapeHtml(playerLabel(state, index))}${winnerMarker(winnerIndices.has(index))}${state.phase !== 'placeCharacters' && state.phase !== 'placeBarriers' && state.phase !== 'gameOver' && state.currentPlayer === index ? '<span class="sr-only">, current player</span>' : ''}</th>
               <td>${player.score}</td><td>${player.claimed.length}</td>
             </tr>`,
         )
         .join('');
   return `<section class="card score-card" aria-labelledby="${headingId}">
-    <h3 id="${headingId}">Scores</h3>
+    <h3 id="${headingId}"${headingClassAttribute}>Scores</h3>
     <div class="table-scroll"><table>
+      ${drawCaption}
       <thead><tr><th>${isTeamMatch ? 'Team' : 'Player'}</th><th>Points</th><th>Cards</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
@@ -1490,32 +1511,9 @@ function renderScores(state: GameState, headingId = 'scores-title'): string {
 }
 
 function renderFinalScoreSheet(state: GameState): string {
-  const result = state.result;
-  if (!result) throw new Error('A completed game must include its authoritative result.');
-  const winnerIndices = new Set(result.winners);
-  const winners =
-    state.config.matchMode === 'teams'
-      ? matchStandings(state.config, state.players)
-          .filter((standing) => standing.playerIndices.some((index) => winnerIndices.has(index)))
-          .map((standing) => {
-            const members = standing.playerIndices.map((index) => state.players[index]!.name).join(' & ');
-            return `${standing.label} (${members})`;
-          })
-      : result.winners.map((index) => {
-          const winner = state.players[index];
-          if (!winner) throw new Error(`The final result names missing player ${index}.`);
-          return winner.name;
-        });
-  const winnerText =
-    winners.length === 0
-      ? 'Draw - no winner was recorded.'
-      : winners.length === 1
-        ? `${winners[0]} wins.`
-        : `Tie: ${winners.join(' & ')} share victory.`;
-  return `<section class="final-score-sheet" aria-labelledby="final-score-winner">
-    <p class="eyebrow">Final score</p>
-    <h3 class="final-score-winner" id="final-score-winner">${escapeHtml(winnerText)}</h3>
-    ${renderScores(state, 'final-score-table-title')}
+  if (!state.result) throw new Error('A completed game must include its authoritative result.');
+  return `<section class="final-score-sheet" aria-label="Final score sheet">
+    ${renderScores(state, 'final-score-table-title', 'sr-only')}
   </section>`;
 }
 
@@ -1552,6 +1550,11 @@ function renderHeroArchetypes(reference: HeroReference): string {
   </span>`;
 }
 
+function restReservationDescription(state: GameState, characterId: string): string | null {
+  const owner = restReservationOwner(state, characterId);
+  return owner === undefined ? null : `Reserved for ${playerLabel(state, owner)} on their next turn`;
+}
+
 function renderCharacterStatus(state: GameState): string {
   return `<section class="card status-card hero-roster-card" aria-labelledby="characters-title">
     <h3 id="characters-title">Shared Heroes</h3>
@@ -1566,6 +1569,10 @@ function renderCharacterStatus(state: GameState): string {
           ? `Action ${actionCheckLabel(definition)}`
           : `Passive ${reference.ability}`;
         const dashDc = dashDifficultyClass(state, id);
+        const reservationDescription = restReservationDescription(state, id);
+        const reservationBadge = reservationDescription
+          ? `<span class="hero-reservation-label" aria-hidden="true" title="${escapeHtml(reservationDescription)}">RESERVED</span>`
+          : '';
         const lastClaimant = state.lastClaimingCharacterId === id;
         const claimantDescriptionId = `last-claimant-roster-tooltip-${id}`;
         return `<li class="hero-roster-item status-${character.status} hero-tier-${reference.tier.toLowerCase()}">
@@ -1576,7 +1583,7 @@ function renderCharacterStatus(state: GameState): string {
             data-inspect-character="${escapeHtml(id)}"
             aria-pressed="${inspectedCharacterId === id}"
             ${lastClaimant ? `title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" aria-describedby="${claimantDescriptionId}"` : ''}
-            aria-label="Select ${escapeHtml(reference.name)}, ${escapeHtml(reference.tier)}. ${escapeHtml(actionLabel)}. Dash DC ${dashDc}. Status ${status}."
+            aria-label="Select ${escapeHtml(reference.name)}, ${escapeHtml(reference.tier)}. ${escapeHtml(actionLabel)}. Dash DC ${dashDc}. Status ${status}.${reservationDescription ? ` ${escapeHtml(reservationDescription)}.` : ''}"
           >
             <span class="hero-roster-token">${renderHeroTokenBadge(reference.name, `roster-${id}`, character.status)}</span>
             <span class="hero-roster-copy">
@@ -1584,7 +1591,10 @@ function renderCharacterStatus(state: GameState): string {
               <span class="hero-roster-tier">${escapeHtml(reference.tier)} · ${escapeHtml(reference.role)}</span>
               <span class="hero-roster-check">${escapeHtml(actionLabel)}</span>
               <span class="hero-roster-check">Dash DC ${dashDc}</span>
-              <span class="hero-status-label" aria-label="Status: ${status}">${status}</span>
+              <span class="hero-status-group">
+                <span class="hero-status-label" aria-label="Status: ${status}">${status}</span>
+                ${reservationBadge}
+              </span>
             </span>
             ${lastClaimant ? `<span class="m8-visually-hidden" id="${claimantDescriptionId}">${escapeHtml(LAST_CLAIMANT_TOOLTIP)}</span>` : ''}
           </button>
@@ -1647,6 +1657,10 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
   const character = state.characters[definition.id];
   const position = character?.pos === null || character?.pos === undefined ? 'not on board' : coordinateLabel(character.pos);
   const status = character?.status ?? 'unknown';
+  const reservationDescription = restReservationDescription(state, definition.id);
+  const reservationMarkup = reservationDescription
+    ? ` · <span class="character-info-reservation" title="${escapeHtml(reservationDescription)}">RESERVED<span class="m8-visually-hidden"> (${escapeHtml(reservationDescription)})</span></span>`
+    : '';
   const lastClaimant = state.lastClaimingCharacterId === definition.id;
   return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}" id="character-info" data-reference-character="${escapeHtml(definition.id)}" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
     <div class="hero-notebook-heading">
@@ -1672,7 +1686,7 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
       <span class="hero-printed-dc">${escapeHtml(reference.dc)}</span>
     </div>
     <p class="hero-rules-reminder">${escapeHtml(reference.reminder)}</p>
-    <p class="hero-live-state"><strong>${escapeHtml(status.toUpperCase())}</strong> · ${escapeHtml(position)}</p>
+    <p class="hero-live-state"><strong>${escapeHtml(status.toUpperCase())}</strong>${reservationMarkup} · ${escapeHtml(position)}</p>
   </section>`;
 }
 
