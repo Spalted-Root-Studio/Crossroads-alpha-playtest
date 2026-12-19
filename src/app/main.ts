@@ -94,11 +94,19 @@ function toolbarMenuToggleSelector(panel: LearningPanelName): string {
   return `#${TOOLBAR_MENU_TOGGLE_IDS[panel]}`;
 }
 
+const BOT_SPEED_OPTIONS = [
+  { value: 120, label: 'Fast (120 ms)' },
+  { value: 400, label: 'Normal (400 ms)' },
+  { value: 900, label: 'Slow (900 ms)' },
+] as const;
+type BotSpeedMs = (typeof BOT_SPEED_OPTIONS)[number]['value'];
+
 type CharacterDefinition = GameConfig['characters'][number];
 interface DisplayPreferences {
   textSize: 'standard' | 'large';
   reducedMotion: boolean;
   showStacksAndBarriers: boolean;
+  botSpeedMs: BotSpeedMs;
 }
 type BalanceProfileRunPhase = 'idle' | 'running' | 'cancelling' | 'cancelled' | 'complete' | 'error';
 interface CompletedBalanceProfile {
@@ -142,6 +150,7 @@ const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   textSize: 'standard',
   reducedMotion: false,
   showStacksAndBarriers: false,
+  botSpeedMs: 120,
 };
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
   warrior: 'Wr',
@@ -181,13 +190,15 @@ let selectedBoardMode: BoardMode = 'move';
 let selectedActionCharacterId: string | null = null;
 let selectedCopyCharacterId: string | null = null;
 let inspectedCharacterId: string | null = null;
+let pointerPreviewCharacterId: string | null = null;
+let focusPreviewCharacterId: string | null = null;
+let lastPointerPosition: { x: number; y: number } | null = null;
 let boardActivatedCharacterId: string | null = null;
 let manualRollValue = '10';
 let boardPositionsForRender = new Map<Pos, BoardSelection>();
 let boardSegmentsForRender = new Map<string, Extract<BoardSelection, { kind: 'command' }>>();
 let feedback: { kind: 'status' | 'error'; text: string } | null = null;
 let autoplayBots = false;
-let botSpeedMs = 400;
 let botTimer: number | null = null;
 let activeLearningPanel: LearningPanelName | null = null;
 let lastAnnouncedGameState = '';
@@ -215,6 +226,10 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function isBotSpeed(value: unknown): value is BotSpeedMs {
+  return BOT_SPEED_OPTIONS.some((option) => option.value === value);
+}
+
 function loadDisplayPreferences(): DisplayPreferences {
   const saved = window.localStorage.getItem(DISPLAY_PREFERENCES_KEY);
   if (saved === null) return { ...DEFAULT_DISPLAY_PREFERENCES };
@@ -238,10 +253,11 @@ function loadDisplayPreferences(): DisplayPreferences {
   const showStacksAndBarriers = 'showStacksAndBarriers' in value
     ? value.showStacksAndBarriers
     : DEFAULT_DISPLAY_PREFERENCES.showStacksAndBarriers;
-  if (typeof showStacksAndBarriers !== 'boolean') {
+  const botSpeedMs = 'botSpeedMs' in value ? value.botSpeedMs : DEFAULT_DISPLAY_PREFERENCES.botSpeedMs;
+  if (typeof showStacksAndBarriers !== 'boolean' || !isBotSpeed(botSpeedMs)) {
     throw new Error('Saved display preferences have an unsupported format.');
   }
-  return { textSize: value.textSize, reducedMotion: value.reducedMotion, showStacksAndBarriers };
+  return { textSize: value.textSize, reducedMotion: value.reducedMotion, showStacksAndBarriers, botSpeedMs };
 }
 
 function applyDisplayPreferences(): void {
@@ -501,25 +517,6 @@ function actionName(state: GameState): string {
   const actorId = state.activation?.characterId;
   const actionId = state.config.characters.find((character) => character.id === actorId)?.action;
   return actionId ? actionDisplayName(actionId) : 'Action';
-}
-
-function boardModeControls(state: GameState, commands: Command[]): string {
-  const modes = boardModes(commands);
-  if (modes.length === 0) return '';
-  const labels: Record<BoardMode, string> = {
-    move: 'Move',
-    dash: 'Dash',
-    bonusMove: 'Bonus move',
-    action: actionName(state),
-  };
-  return `<div class="board-mode-controls" role="group" aria-label="Choose a board action">
-    ${modes
-      .map(
-        (mode) =>
-          `<button type="button" class="mode-button ${mode === selectedBoardMode ? 'is-selected' : ''}" data-board-mode="${mode}" aria-pressed="${mode === selectedBoardMode}">${labels[mode]}</button>`,
-      )
-      .join('')}
-  </div>`;
 }
 
 function actionCommands(commands: Command[]): ActionCommand[] {
@@ -892,35 +889,35 @@ function promptFor(state: GameState): { title: string; detail: string } {
     case 'selectCharacters': {
       const selection = state.config.characterSelection;
       return {
-        title: `${playerLabel(state, state.selectionPlayer)}: select a character`,
-        detail: `${state.characterOrder.length} of ${selection?.count ?? 0} characters selected. Choose one of the engine-approved options for the shared pool.`,
+        title: `${playerLabel(state, state.selectionPlayer)}: select Heroes`,
+        detail: `${state.characterOrder.length} of ${selection?.count ?? 0} selected. Choose a legal Hero.`,
       };
     }
     case 'placeCharacters':
       return {
-        title: `${playerLabel(state, state.setupPlayer)}: place the characters`,
-        detail: 'Choose a character, then select a highlighted perimeter intersection. Legal locations come from the engine.',
+        title: `${playerLabel(state, state.setupPlayer)}: place Heroes`,
+        detail: 'Choose a Hero, then a highlighted perimeter point.',
       };
     case 'placeBarriers':
       return {
         title: `${playerLabel(state, state.setupPlayer)}: place a barrier`,
-        detail: `${state.barriersToPlace} setup ${state.barriersToPlace === 1 ? 'barrier remains' : 'barriers remain'}; choose a highlighted segment.`,
+        detail: `${state.barriersToPlace} remain. Choose a highlighted segment.`,
       };
     case 'turn':
       return {
-        title: `${playerLabel(state, state.currentPlayer)}: choose a ready character`,
-        detail: `Turn ${state.turn}. The shared characters and their current status are shown beside the board.`,
+        title: `Waiting for ${playerLabel(state, state.currentPlayer)}`,
+        detail: 'Choose a ready Hero to activate.',
       };
     case 'activation': {
       const characterId = state.activation?.characterId ?? '';
       const name = characterName(state, characterId);
       const detail =
         state.activation?.bonusMovePending
-          ? 'Resolve the natural-20 bonus movement, or forfeit it.'
+          ? 'Choose a bonus move or decline.'
           : state.activation?.choice === null
-            ? 'Move and choose an Action, Dash, Short Rest or no Action in either order. The engine lists every legal choice.'
-            : 'Complete any remaining legal move, then end the activation.';
-      return { title: `${playerLabel(state, state.currentPlayer)}: ${name} is active`, detail };
+            ? 'Choose Move, Dash, Action, Rest, or no Action.'
+            : 'Complete any remaining choice or end the activation.';
+      return { title: `${playerLabel(state, state.currentPlayer)}: ${name} active`, detail };
     }
     case 'trade': {
       const merchantId = state.pendingTrade?.merchantId ?? 'merchant';
@@ -930,24 +927,24 @@ function promptFor(state: GameState): { title: string; detail: string } {
       const detail =
         state.pendingTrade?.step === 'select'
           ? state.pendingTrade.mode === 'bargain'
-            ? 'Choose one revealed card to score; discard the other.'
-            : 'Choose one card to score and the top-to-bottom order for the returned cards.'
+            ? 'Choose a card to score; discard the other.'
+            : 'Choose a card to score and order the returns.'
           : hasTrade && hasBargain
-            ? 'Choose Trade by revealing up to three cards, or Bargain by revealing up to two and discarding the unchosen card.'
+            ? 'Choose Trade or Bargain.'
             : hasBargain
-              ? 'Choose Bargain to reveal up to two cards and discard the unchosen card.'
-              : 'Choose how many top cards to reveal for Trade.';
-      return { title: `${playerLabel(state, state.currentPlayer)}: ${characterName(state, merchantId)} claim`, detail };
+              ? 'Choose Bargain.'
+              : 'Choose how many cards to reveal for Trade.';
+      return { title: `${playerLabel(state, state.currentPlayer)}: ${characterName(state, merchantId)} trade`, detail };
     }
     case 'restore':
       return {
-        title: `${playerLabel(state, state.currentPlayer)}: restore a character`,
+        title: `Waiting for ${playerLabel(state, state.currentPlayer)}: Restore`,
         detail: state.restoreOptional
-          ? 'Restore one eligible exhausted character, or skip Restore.'
-          : 'Restore is mandatory: choose one eligible exhausted character.',
+          ? 'Choose an exhausted Hero or skip.'
+          : 'Restore is mandatory: choose an exhausted Hero.',
       };
     case 'gameOver':
-      return { title: 'Game over', detail: 'Final scores and the result are shown below.' };
+      return { title: 'Game over', detail: 'Review the final result.' };
   }
 }
 
@@ -1112,9 +1109,7 @@ function renderBarrierControls(state: GameState, commands: Command[]): string {
 function renderActivationControls(state: GameState, commands: Command[]): string {
   const moveCommands = commands.filter((command) => command.type === 'move');
   const dashCommands = commands.filter((command) => command.type === 'dash' && command.to !== null);
-  const dashForfeit = commands.find((command) => command.type === 'dash' && command.to === null);
   const bonusCommands = commands.filter((command) => command.type === 'bonusMove' && command.to !== null);
-  const bonusForfeit = commands.find((command) => command.type === 'bonusMove' && command.to === null);
   const actions = actionCommands(commands);
   const activeCharacterId = state.activation?.characterId ?? '';
   const activeCharacter = state.config.characters.find((character) => character.id === activeCharacterId);
@@ -1144,14 +1139,10 @@ function renderActivationControls(state: GameState, commands: Command[]): string
             )
             .join('')}</div>`
     : '';
-  const shortRest = commands.find((command) => command.type === 'shortRest');
-  const noAction = commands.find((command) => command.type === 'noAction');
-  const endActivation = commands.find((command) => command.type === 'endActivation');
-
   const movementGroup = moveCommands.length
     ? `<section class="choice-group">
         <h4>Move <span class="optional-tag">optional</span></h4>
-        <p>Select Move above the board, then choose a highlighted destination.</p>
+        <p>Select Move in the control panel, then choose a highlighted destination.</p>
         ${renderCommandDetails(state, moveCommands, 'List legal Move destinations')}
       </section>`
     : '';
@@ -1178,52 +1169,33 @@ function renderActivationControls(state: GameState, commands: Command[]): string
   const actionGroup = actions.length
     ? `<section class="choice-group">
         <h4>Action: ${escapeHtml(actionName(state))}</h4>
-        <button type="button" class="mode-button map-action-button ${selectedBoardMode === 'action' ? 'is-selected' : ''}" data-board-mode="action" aria-pressed="${selectedBoardMode === 'action'}">Choose ${escapeHtml(actionName(state))} on board</button>
         ${copyControls}
         ${offBoardChoices ? `<p>Choose a character not on the board:</p><div class="command-list">${offBoardChoices}</div>` : ''}
         ${selectedTargetControls}
         ${renderCommandDetails(state, isShift && selectedCopyCharacterId ? copyActions : actions, 'List legal Action choices')}
       </section>`
     : '';
-  const checkGroup = actions.length || dashCommands.length
-    ? `<section class="choice-group">
-        <h4>Ability check</h4>
-        ${state.config.manualDice ? `<label class="field-label" for="manual-roll">Physical d20 result</label><input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" />` : '<p class="field-hint">The engine rolls a seeded d20 for each Action or Dash.</p>'}
-      </section>`
+  const checkGroup = !state.config.manualDice && (actions.length || dashCommands.length)
+    ? '<p class="field-hint">The engine rolls a seeded d20 for each Action or Dash.</p>'
     : '';
-  const dashGroup = dashCommands.length || dashForfeit
+  const dashGroup = dashCommands.length
     ? `<section class="choice-group">
         <h4>Dash</h4>
         ${dashCommands.length ? `<p>Choose a destination before rolling against DC ${dashDifficultyClass(state, activeCharacterId)}${activeCharacter?.passives?.includes('stride') ? '; Stride can enhance only Dash' : ''}. A failed Dash does not move.</p>` : ''}
-        ${dashForfeit ? commandButton(dashForfeit, commandLabel(state, dashForfeit)) : ''}
         ${renderCommandDetails(state, dashCommands, 'List legal Dash destinations')}
       </section>`
     : '';
-  const bonusGroup = bonusCommands.length || bonusForfeit
+  const bonusGroup = bonusCommands.length
     ? `<section class="choice-group bonus-group">
         <h4>Natural 20 bonus movement</h4>
-        <p>Choose a highlighted destination or decline the bonus move.</p>
-        ${bonusForfeit ? commandButton(bonusForfeit, commandLabel(state, bonusForfeit)) : ''}
+        <p>Choose a highlighted destination or use Decline bonus move in the control panel.</p>
         ${renderCommandDetails(state, bonusCommands, 'List legal bonus destinations')}
       </section>`
     : '';
-  const otherChoices = [
-    ...(shortRest ? [commandButton(shortRest, commandLabel(state, shortRest))] : []),
-    ...(noAction ? [commandButton(noAction, commandLabel(state, noAction))] : []),
-  ];
-  const choiceGroup = otherChoices.length
-    ? `<section class="choice-group">
-        <h4>Choose one</h4>
-        <div class="command-list">${otherChoices.join('')}</div>
-      </section>`
-    : '';
-  const endGroup = endActivation
-    ? `<div class="end-activation">${commandButton(endActivation, commandLabel(state, endActivation), 'secondary-button')}</div>`
-    : '';
   const modeHelp = boardModes(commands).length
-    ? '<p class="field-hint">The board highlights choices for the selected mode. Use the text lists as an alternative.</p>'
+    ? '<p class="field-hint">Choose a mode in the control panel. The board highlights legal destinations; expand these lists for text alternatives.</p>'
     : '';
-  const groups = `${movementGroup}${checkGroup}${actionGroup}${dashGroup}${bonusGroup}${choiceGroup}${endGroup}${modeHelp}`;
+  const groups = `${movementGroup}${checkGroup}${actionGroup}${dashGroup}${bonusGroup}${modeHelp}`;
   return groups || '<p class="empty-note">No commands are available in this activation.</p>';
 }
 
@@ -1270,36 +1242,130 @@ function renderPhaseControls(state: GameState, commands: Command[]): string {
       return renderCharacterPlacementControls(state, commands);
     case 'placeBarriers':
       return renderBarrierControls(state, commands);
-    case 'turn': {
-      const activateCommands = commands.filter((command) => command.type === 'activate');
-      return `<div class="command-list activation-list">${activateCommands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>`;
-    }
+    case 'turn':
+      return '';
     case 'activation':
       return renderActivationControls(state, commands);
     case 'trade':
       return renderTradeControls(state, commands);
     case 'restore':
-      return `<div class="command-list">${commands.map((command) => commandButton(command, commandLabel(state, command))).join('')}</div>`;
+      return '';
     case 'gameOver':
-      return '<p class="empty-note">The game has ended. Export the replay or start a new game.</p>';
+      return '';
   }
 }
 
-function renderPromptDetail(state: GameState, commands: Command[]): string {
+function disabledPersistentChoice(label: string): string {
+  return `<button type="button" class="toolbar-button persistent-choice-button" disabled aria-disabled="true">${escapeHtml(label)}</button>`;
+}
+
+function persistentCommandChoice(command: Command | undefined, label: string, enabled: boolean): string {
+  return command && enabled
+    ? commandButton(command, label, 'persistent-choice-button')
+    : disabledPersistentChoice(label);
+}
+
+function renderPersistentHeroChoices(state: GameState, commands: Command[], botTurn: boolean): string {
+  const choices = state.config.characters.map((character) => {
+    const name = characterName(state, character.id);
+    if (state.phase === 'selectCharacters') {
+      const command = commands.find(
+        (candidate) => candidate.type === 'selectCharacter' && candidate.characterId === character.id,
+      );
+      return persistentCommandChoice(command, `Select ${name}`, !botTurn);
+    }
+    if (state.phase === 'placeCharacters') {
+      const canPlace = !botTurn && commands.some(
+        (candidate) => candidate.type === 'placeCharacter' && candidate.characterId === character.id,
+      );
+      const selected = character.id === selectedPlacementCharacterId;
+      const placementAttribute = canPlace
+        ? `data-placement-character="${escapeHtml(character.id)}"`
+        : 'disabled aria-disabled="true"';
+      return `<button type="button" class="toolbar-button persistent-choice-button ${selected ? 'is-selected' : ''}" ${placementAttribute} aria-pressed="${selected}">Place ${escapeHtml(name)}</button>`;
+    }
+    if (state.phase === 'turn') {
+      const command = commands.find(
+        (candidate) => candidate.type === 'activate' && candidate.characterId === character.id,
+      );
+      return persistentCommandChoice(command, `Activate ${name}`, !botTurn);
+    }
+    if (state.phase === 'restore') {
+      const command = commands.find(
+        (candidate) => candidate.type === 'restore' && candidate.characterId === character.id,
+      );
+      return persistentCommandChoice(command, `Restore ${name}`, !botTurn);
+    }
+    return disabledPersistentChoice(`Activate ${name}`);
+  }).join('');
+  return `<div class="hero-choice-grid" role="group" aria-label="Hero choices">${choices}</div>`;
+}
+
+function renderPersistentActionChoices(state: GameState, commands: Command[], botTurn: boolean): string {
+  const availableModes = new Set(botTurn ? [] : boardModes(commands));
+  const modeButton = (mode: BoardMode, label: string, accessibleLabel: string) => {
+    const enabled = availableModes.has(mode);
+    const selected = enabled && selectedBoardMode === mode;
+    return `<button type="button" class="toolbar-button persistent-choice-button ${selected ? 'is-selected' : ''}" data-board-mode="${mode}" aria-label="${escapeHtml(accessibleLabel)}" aria-pressed="${selected}" ${enabled ? '' : 'disabled aria-disabled="true"'}>${escapeHtml(label)}</button>`;
+  };
+  const command = (
+    type: Command['type'],
+    label: string,
+    matches: (candidate: Command) => boolean = () => true,
+  ) => {
+    const legal = botTurn
+      ? undefined
+      : commands.find((candidate) => candidate.type === type && matches(candidate));
+    return persistentCommandChoice(legal, label, !botTurn);
+  };
+  const tradeChoices = [
+    ...[1, 2, 3].map((count) => {
+      const reveal = botTurn
+        ? undefined
+        : commands.find((candidate) => candidate.type === 'merchantReveal' && candidate.count === count);
+      return reveal
+        ? commandButton(reveal, commandLabel(state, reveal), 'persistent-choice-button')
+        : disabledPersistentChoice(`Reveal ${count} ${count === 1 ? 'card' : 'cards'}`);
+    }),
+    command('merchantBargainStart', 'Bargain'),
+  ].join('');
+  const manualDice =
+    state.phase === 'activation' &&
+    state.config.manualDice &&
+    commands.some((candidate) => candidate.type === 'action' || (candidate.type === 'dash' && candidate.to !== null))
+      ? `<label class="persistent-dice-field" for="manual-roll">Physical d20 result<input id="manual-roll" type="number" min="1" max="20" step="1" value="${escapeHtml(manualRollValue)}" inputmode="numeric" /></label>`
+      : '';
+  return `<div class="action-choice-grid" role="group" aria-label="Action choices">
+    ${modeButton('move', 'Move', 'Choose Move on board')}
+    ${modeButton('action', 'Action', `Choose ${actionName(state)} on board`)}
+    ${modeButton('dash', 'Dash', 'Choose Dash on board')}
+    ${modeButton('bonusMove', 'Bonus move', 'Choose bonus move on board')}
+    ${command('shortRest', 'Short Rest')}
+    ${command('noAction', 'Take no Action')}
+    ${command('endActivation', 'End activation')}
+    ${command('dash', 'Forfeit Dash', (candidate) => candidate.type === 'dash' && candidate.to === null)}
+    ${command('bonusMove', 'Decline bonus move', (candidate) => candidate.type === 'bonusMove' && candidate.to === null)}
+    ${command('skipRestore', 'Skip Restore')}
+    ${tradeChoices}
+    ${manualDice}
+  </div>`;
+}
+
+function renderPersistentControls(state: GameState, commands: Command[], botTurn: boolean): string {
+  return `<div class="persistent-controls">
+    ${renderPersistentHeroChoices(state, commands, botTurn)}
+    ${renderPersistentActionChoices(state, commands, botTurn)}
+  </div>`;
+}
+
+function renderPromptDetail(state: GameState): string {
   const prompt = promptFor(state);
-  const legalityCount =
-    state.phase === 'placeCharacters'
-      ? commands.filter((command) => command.type === 'placeCharacter' && command.characterId === selectedPlacementCharacterId).length
-      : state.phase === 'placeBarriers'
-        ? commands.filter((command) => command.type === 'placeBarrier').length
-        : commands.length;
-  const countText = state.phase === 'gameOver' ? '' : `<span class="legal-count">${legalityCount} legal ${legalityCount === 1 ? 'command' : 'commands'}</span>`;
   return `<section class="turn-prompt">
     <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(state.phase)}`}</div>
     <h2 id="turn-prompt" tabindex="-1">${escapeHtml(prompt.title)}</h2>
     <p>${escapeHtml(prompt.detail)}</p>
     ${state.provisionalEnd ? '<p class="provisional-warning">The final card has been claimed; the engine is waiting for the pending Action.</p>' : ''}
-    ${countText}
+    ${botControlsMarkup(state)}
   </section>`;
 }
 
@@ -1408,8 +1474,50 @@ function renderCharacterStatus(state: GameState): string {
   </section>`;
 }
 
-function renderCharacterInfo(state: GameState): string {
-  const definition = state.config.characters.find((character) => character.id === inspectedCharacterId);
+function activeReferenceCharacterId(state: GameState): string | null {
+  const isConfigured = (id: string | null): id is string =>
+    id !== null && state.config.characters.some((character) => character.id === id);
+  return (
+    [pointerPreviewCharacterId, focusPreviewCharacterId, inspectedCharacterId].find(isConfigured) ??
+    state.config.characters[0]?.id ??
+    null
+  );
+}
+
+function heroIdFromTarget(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  const heroId = target.closest('[data-inspect-character]')?.getAttribute('data-inspect-character');
+  return heroId && session?.state.config.characters.some((character) => character.id === heroId) ? heroId : null;
+}
+
+function heroIdUnderPointer(x: number, y: number): string | null {
+  const target = document.elementFromPoint(x, y);
+  const directlyInspectedId = heroIdFromTarget(target);
+  if (directlyInspectedId) return directlyInspectedId;
+  if (!(target instanceof Element) || !target.closest('.board-svg')) return null;
+
+  for (const wrapper of app!.querySelectorAll<SVGGElement>('.character-token-wrapper')) {
+    const token = wrapper.querySelector<SVGCircleElement>('.character-token-backdrop, .character-disc');
+    const inspection = wrapper.querySelector<SVGCircleElement>('[data-inspect-character]');
+    if (!token || !inspection) throw new Error('Missing Hero board-token geometry.');
+    const bounds = token.getBoundingClientRect();
+    const distance = Math.hypot(x - (bounds.left + bounds.width / 2), y - (bounds.top + bounds.height / 2));
+    if (distance > Math.min(bounds.width, bounds.height) / 2) continue;
+    return heroIdFromTarget(inspection);
+  }
+  return null;
+}
+
+function setPointerHeroPreview(x: number, y: number): void {
+  lastPointerPosition = { x, y };
+  const characterId = heroIdUnderPointer(x, y);
+  if (characterId === pointerPreviewCharacterId) return;
+  pointerPreviewCharacterId = characterId;
+  updateHeroReferencePreview();
+}
+
+function renderCharacterInfo(state: GameState, characterId: string | null = inspectedCharacterId): string {
+  const definition = state.config.characters.find((character) => character.id === characterId);
   if (!definition) {
     return `<section class="card character-info-card" id="character-info" tabindex="-1" aria-live="polite">
       <h3>Hero notebook</h3><p>Select a Hero from the shared roster to view its reference card.</p>
@@ -1420,7 +1528,7 @@ function renderCharacterInfo(state: GameState): string {
   const position = character?.pos === null || character?.pos === undefined ? 'not on board' : coordinateLabel(character.pos);
   const status = character?.status ?? 'unknown';
   const lastClaimant = state.lastClaimingCharacterId === definition.id;
-  return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}" id="character-info" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
+  return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}" id="character-info" data-reference-character="${escapeHtml(definition.id)}" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
     <div class="hero-notebook-heading">
       <div class="hero-portrait-frame">
         <img class="hero-portrait" src="${escapeHtml(reference.portraitUrl)}" alt="${escapeHtml(`${reference.name} pencil portrait`)}" />
@@ -1446,6 +1554,23 @@ function renderCharacterInfo(state: GameState): string {
     <p class="hero-rules-reminder">${escapeHtml(reference.reminder)}</p>
     <p class="hero-live-state"><strong>${escapeHtml(status.toUpperCase())}</strong> · ${escapeHtml(position)}</p>
   </section>`;
+}
+
+function updateHeroReferencePreview(): void {
+  if (!session) return;
+  const panel = app!.querySelector<HTMLElement>('#character-info');
+  if (!panel) return;
+  const characterId = activeReferenceCharacterId(session.state);
+  if (panel.dataset.referenceCharacter === characterId) return;
+  panel.outerHTML = renderCharacterInfo(session.state, characterId);
+}
+
+function syncPointerHeroPreview(): void {
+  if (!lastPointerPosition) return;
+  const characterId = heroIdUnderPointer(lastPointerPosition.x, lastPointerPosition.y);
+  if (characterId === pointerPreviewCharacterId) return;
+  pointerPreviewCharacterId = characterId;
+  updateHeroReferencePreview();
 }
 
 function renderDiceTray(state: GameState): string {
@@ -1669,7 +1794,7 @@ function renderResult(state: GameState, idPrefix = ''): string {
 
 function boardInstruction(state: GameState, commands: Command[]): string {
   if (seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot') {
-    return `Waiting for ${playerLabel(state, decisionPlayerIndex(state))}. Use Step bot or autoplay controls to advance.`;
+    return `Waiting for ${playerLabel(state, decisionPlayerIndex(state))}. Use the autoplay control to pause or resume.`;
   }
   if (state.phase === 'selectCharacters') return 'Choose one of the engine-approved character selections in Game controls.';
   if (state.phase === 'placeCharacters') return 'Choose a character, then select a highlighted perimeter intersection.';
@@ -1709,34 +1834,31 @@ function renderGame(): string {
     state.phase !== 'gameOver' &&
     seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot';
   prepareBoardSelections(state, botTurn ? [] : commandsForRender);
-  const phaseControls = botTurn
-    ? '<p class="bot-turn-note">The bot will choose from the engine’s legal commands. Use Step bot or autoplay controls to advance.</p>'
-    : renderPhaseControls(state, commandsForRender);
-  const modeControls = !botTurn && state.phase === 'activation' ? boardModeControls(state, commandsForRender) : '';
-  const boardModeRow = modeControls ? `<div class="board-heading">${modeControls}</div>` : '';
+  const phaseControls = botTurn ? '' : renderPhaseControls(state, commandsForRender);
   const board = renderBoard(state);
 
   return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
     <section class="board-column" aria-label="Game board">
       <section class="card board-card">
-        ${boardModeRow}
         <div class="board-viewport" role="group" aria-label="Board interaction" aria-describedby="board-instruction" tabindex="-1">${board}</div>
         <p class="board-help sr-only" id="board-instruction">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
       </section>
     </section>
     <section class="turn-controls-panel" aria-label="Turn information and game controls">
-      ${botControlsMarkup()}
-      ${renderPromptDetail(state, commandsForRender)}
+      ${renderPromptDetail(state)}
       <section class="controls-card" aria-labelledby="controls-title">
         <h3 id="controls-title" class="sr-only">Game controls</h3>
-        <div id="phase-controls">${phaseControls}</div>
+        <div id="phase-controls">
+          ${renderPersistentControls(state, commandsForRender, botTurn)}
+          ${phaseControls ? `<details class="phase-extra-controls"><summary>More legal choices and details</summary><div class="phase-extra-controls-content">${phaseControls}</div></details>` : ''}
+        </div>
       </section>
     </section>
     <aside class="roster-column" aria-label="Shared character roster">
       ${renderCharacterStatus(state)}
     </aside>
     <aside class="inspector-column" aria-label="Selected Hero details and game information">
-      ${renderCharacterInfo(state)}
+      ${renderCharacterInfo(state, activeReferenceCharacterId(state))}
       ${renderDiceTray(state)}
       ${displayPreferences.showStacksAndBarriers ? renderStacksAndBarriers(state) : ''}
     </aside>
@@ -1996,7 +2118,7 @@ function exportBalanceProfileResults(): void {
 
 function renderSettingsContent(): string {
   return `<div class="settings-panel">
-    <p>These preferences change only how this app is displayed in this browser. They are stored locally and are not included in game saves, replay exports, or simulation reports.</p>
+    <p>These preferences affect only this app in this browser. They are stored locally and are not included in game saves, replay exports, or simulation reports.</p>
     <fieldset class="settings-group">
       <legend>Display</legend>
       <label class="setting-field" for="settings-text-size">
@@ -2013,6 +2135,15 @@ function renderSettingsContent(): string {
       <label class="setting-checkbox" for="settings-show-stacks-and-barriers">
         <input id="settings-show-stacks-and-barriers" type="checkbox" ${displayPreferences.showStacksAndBarriers ? 'checked' : ''} />
         <span>Show Stacks &amp; barriers panel</span>
+      </label>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Bot autoplay</legend>
+      <label class="setting-field" for="settings-bot-speed">
+        <span>Bot speed</span>
+        <select id="settings-bot-speed">
+          ${BOT_SPEED_OPTIONS.map(({ value, label }) => `<option value="${value}" ${displayPreferences.botSpeedMs === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
       </label>
     </fieldset>
     <section class="settings-group" aria-labelledby="setup-preferences-title">
@@ -2135,33 +2266,23 @@ function renderLearningPanel(): string {
   </section>`;
 }
 
-function botControlsMarkup(): string {
-  if (!session || !hasBotSeats(session.config)) return '';
-  const state = session.state;
+function botControlsMarkup(state: GameState): string {
+  if (!hasBotSeats(state.config)) return '';
   const player = decisionPlayerIndex(state);
   const seat = seatForPlayer(state.config, player);
   const gameOver = state.phase === 'gameOver';
   const status = gameOver
     ? 'Game complete.'
     : seat.controller === 'human'
-      ? `Waiting for ${playerLabel(state, player)}. Bot autoplay will resume after the human turn.`
+      ? autoplayBots
+        ? `Waiting for ${playerLabel(state, player)}; autoplay is on.`
+        : `Waiting for ${playerLabel(state, player)}; autoplay is paused.`
       : autoplayBots
-        ? `${botTimer === null ? 'Bot autoplay ready' : 'Bot autoplay running'}. Next: ${playerLabel(state, player)}.`
-        : `Bot autoplay paused. Next: ${playerLabel(state, player)}.`;
-  const speedOptions = [
-    { value: 120, label: 'Fast (120 ms)' },
-    { value: 400, label: 'Normal (400 ms)' },
-    { value: 900, label: 'Slow (900 ms)' },
-  ];
+        ? `Autoplay running for ${playerLabel(state, player)}.`
+        : `Autoplay paused; next ${playerLabel(state, player)}.`;
   return `<section class="bot-playback-controls" role="group" aria-label="Bot playback controls">
-    <p id="bot-playback-status" role="status" aria-live="polite">${escapeHtml(status)}</p>
-    <button type="button" class="toolbar-button" data-ui-action="step-bot" ${gameOver || seat.controller !== 'bot' ? 'disabled' : ''}>Step bot</button>
+    <span id="bot-playback-status" role="status" aria-live="polite">${escapeHtml(status)}</span>
     <button type="button" class="toolbar-button" data-ui-action="toggle-bot-autoplay" ${gameOver ? 'disabled' : ''}>${autoplayBots ? 'Pause autoplay' : 'Resume autoplay'}</button>
-    <label class="bot-speed-field" for="bot-speed">Bot speed
-      <select id="bot-speed">
-        ${speedOptions.map(({ value, label }) => `<option value="${value}" ${botSpeedMs === value ? 'selected' : ''}>${label}</option>`).join('')}
-      </select>
-    </label>
   </section>`;
 }
 
@@ -2182,7 +2303,7 @@ function clearBotTimer(): void {
 
 function scheduleBotStep(): void {
   if (!session || !autoplayBots || botTimer !== null || !isBotTurn()) return;
-  botTimer = window.setTimeout(runAutoBotStep, botSpeedMs);
+  botTimer = window.setTimeout(runAutoBotStep, displayPreferences.botSpeedMs);
 }
 
 function runAutoBotStep(): void {
@@ -2222,6 +2343,8 @@ function render(options: { focus?: string } = {}): void {
         })[0],
       }
     : null;
+  pointerPreviewCharacterId = null;
+  focusPreviewCharacterId = null;
   commandIds = new Map();
   nextCommandId = 0;
   commandsForRender = [];
@@ -2301,6 +2424,7 @@ function render(options: { focus?: string } = {}): void {
       if (!(target instanceof HTMLButtonElement && target.disabled)) target.focus();
     }
   }
+  syncPointerHeroPreview();
 }
 
 function announceGameState(): void {
@@ -2554,15 +2678,6 @@ function executeUiAction(action: string): void {
       case 'export-balance-profiles':
         exportBalanceProfileResults();
         return;
-      case 'step-bot':
-        if (!session) throw new Error('Start a game before stepping a bot.');
-        clearBotTimer();
-        autoplayBots = false;
-        session = stepBot(session);
-        resetBoardSelection();
-        feedback = null;
-        render({ focus: '#turn-prompt' });
-        return;
       case 'toggle-bot-autoplay':
         if (!session || !hasBotSeats(session.config)) return;
         autoplayBots = !autoplayBots;
@@ -2726,9 +2841,17 @@ app.addEventListener('change', (event) => {
     syncPlayerSeatFields(activeCount);
     return;
   }
-  if (target.id === 'bot-speed') {
+  if (target.id === 'settings-bot-speed') {
     const speed = Number((target as HTMLSelectElement).value);
-    if ([120, 400, 900].includes(speed)) botSpeedMs = speed;
+    if (!isBotSpeed(speed)) {
+      setFeedback('error', 'Choose Fast, Normal, or Slow bot autoplay speed.');
+      render({ focus: '#feedback' });
+      return;
+    }
+    const resumeAutoplay = autoplayBots;
+    clearBotTimer();
+    updateDisplayPreferences({ ...displayPreferences, botSpeedMs: speed }, '#settings-bot-speed');
+    if (resumeAutoplay) scheduleBotStep();
     return;
   }
   if (target.id === 'character-pool') {
@@ -2751,6 +2874,42 @@ app.addEventListener('input', (event) => {
 function isBoardMode(value: string): value is BoardMode {
   return value === 'move' || value === 'dash' || value === 'bonusMove' || value === 'action';
 }
+
+app.addEventListener('pointermove', (event) => {
+  if (event.pointerType !== 'touch') setPointerHeroPreview(event.clientX, event.clientY);
+});
+
+app.addEventListener('pointerover', (event) => {
+  if (event.pointerType === 'touch') return;
+  setPointerHeroPreview(event.clientX, event.clientY);
+});
+
+app.addEventListener('pointerout', (event) => {
+  if (event.pointerType === 'touch') return;
+  setPointerHeroPreview(event.clientX, event.clientY);
+});
+
+app.addEventListener('pointerleave', () => {
+  lastPointerPosition = null;
+  if (pointerPreviewCharacterId === null) return;
+  pointerPreviewCharacterId = null;
+  updateHeroReferencePreview();
+});
+
+app.addEventListener('focusin', (event) => {
+  const heroId = heroIdFromTarget(event.target);
+  if (!heroId || heroId === focusPreviewCharacterId) return;
+  focusPreviewCharacterId = heroId;
+  updateHeroReferencePreview();
+});
+
+app.addEventListener('focusout', (event) => {
+  const currentHeroId = heroIdFromTarget(event.target);
+  const nextHeroId = heroIdFromTarget(event.relatedTarget);
+  if (!currentHeroId || currentHeroId === nextHeroId || currentHeroId !== focusPreviewCharacterId) return;
+  focusPreviewCharacterId = nextHeroId;
+  updateHeroReferencePreview();
+});
 
 app.addEventListener('click', (event) => {
   const target = event.target;
