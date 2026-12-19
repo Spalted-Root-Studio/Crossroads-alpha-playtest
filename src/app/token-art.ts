@@ -31,7 +31,9 @@ export const LAST_CLAIMANT_TOOLTIP =
   'Last Claimant: This hero cannot claim again until a different hero claims.';
 const DIGITAL_BOARD_MARKER_ENLARGEMENT = 1.2;
 const DIGITAL_BOARD_TOKEN_BASE_SCALE = 1.15;
-export const DIGITAL_BOARD_TOKEN_SCALE = DIGITAL_BOARD_TOKEN_BASE_SCALE * DIGITAL_BOARD_MARKER_ENLARGEMENT;
+const DIGITAL_BOARD_TOKEN_FOLLOWUP_ENLARGEMENT = 1.15;
+const DIGITAL_BLOCK_TOKEN_SCALE = DIGITAL_BOARD_TOKEN_BASE_SCALE * DIGITAL_BOARD_MARKER_ENLARGEMENT;
+export const DIGITAL_BOARD_TOKEN_SCALE = DIGITAL_BLOCK_TOKEN_SCALE * DIGITAL_BOARD_TOKEN_FOLLOWUP_ENLARGEMENT;
 
 const PHYSICAL_HERO_TOKEN_DIAMETER_MM = 25;
 const PHYSICAL_WARD_OUTER_DIAMETER_MM = 30;
@@ -42,9 +44,9 @@ export const DIGITAL_STACK_MARKER_DIAMETER = DIGITAL_STACK_MARKER_RADIUS * 2;
 const DIGITAL_UNITS_PER_PHYSICAL_MM = DIGITAL_HERO_TOKEN_OUTER_DIAMETER / PHYSICAL_HERO_TOKEN_DIAMETER_MM;
 
 const wardOuterRadius =
-  ((PHYSICAL_WARD_OUTER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2) * DIGITAL_BOARD_MARKER_ENLARGEMENT;
+  ((PHYSICAL_WARD_OUTER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2) * DIGITAL_BOARD_TOKEN_SCALE;
 const wardInnerRadius =
-  ((PHYSICAL_WARD_INNER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2) * DIGITAL_BOARD_MARKER_ENLARGEMENT;
+  ((PHYSICAL_WARD_INNER_DIAMETER_MM * DIGITAL_UNITS_PER_PHYSICAL_MM) / 2) * DIGITAL_BOARD_TOKEN_SCALE;
 
 export const DIGITAL_WARD_RING_GEOMETRY = {
   outerRadius: wardOuterRadius,
@@ -58,7 +60,7 @@ const BLOCK_TOKEN_VIEWBOX_SIZE = 40;
 const BLOCK_TOKEN_VISIBLE_SIZE_IN_VIEWBOX = 32.4;
 export const BLOCKED_POSITION_TOKEN_DISPLAY_SIZE =
   ((DIGITAL_STACK_MARKER_DIAMETER * BLOCK_TOKEN_VIEWBOX_SIZE) / BLOCK_TOKEN_VISIBLE_SIZE_IN_VIEWBOX) *
-  DIGITAL_BOARD_TOKEN_SCALE;
+  DIGITAL_BLOCK_TOKEN_SCALE;
 
 const STACK_CREST_IDS: Readonly<Record<string, string>> = {
   Crown: 'crown',
@@ -92,8 +94,9 @@ export function carvedWoodTextureMarkup(
 }
 
 export function lastClaimantBoardBadgeMarkup(x: number, y: number): string {
-  const offsetX = 35;
-  const offsetY = -13;
+  const badgeOffsetScale = DIGITAL_BLOCK_TOKEN_SCALE / DIGITAL_BOARD_TOKEN_SCALE;
+  const offsetX = 35 * badgeOffsetScale;
+  const offsetY = 13 * badgeOffsetScale;
   const size = 16;
   const halfSize = size / 2;
   return `<image class="last-claimant-board-badge" href="${COIN_PURSE_BADGE_ART}" x="${svgNumber(x + offsetX - halfSize)}" y="${svgNumber(y + offsetY - halfSize)}" width="${size}" height="${size}" role="img" aria-label="${LAST_CLAIMANT_TOOLTIP}" title="${LAST_CLAIMANT_TOOLTIP}" />`;
