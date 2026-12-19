@@ -1462,7 +1462,12 @@ function renderPromptDetail(state: GameState): string {
     state.phase === 'selectCharacters' ||
     state.phase === 'placeCharacters' ||
     state.phase === 'placeBarriers';
-  const stageLabel = state.phase === 'placeCharacters' ? 'Place Heros' : state.phase;
+  const stageLabel =
+    state.phase === 'placeCharacters'
+      ? 'Place Heros'
+      : state.phase === 'placeBarriers'
+        ? 'Place Barriers'
+        : state.phase;
   const titleClass = setupStage ? ' class="sr-only"' : '';
   return `<section class="turn-prompt">
     <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(stageLabel)}`}</div>
