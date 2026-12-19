@@ -171,6 +171,17 @@ export interface SimulationBatchProgress {
   gamesTotal: number;
 }
 
+export interface SimulationGameProgress {
+  gameNumber: number;
+  gamesTotal: number;
+  seed: number;
+}
+
+export interface SimulationBatchCallbacks {
+  onGameStart?: (progress: SimulationGameProgress) => void;
+  onGameComplete?: (game: GameReport) => void;
+}
+
 export interface SimulationBatchHooks {
   shouldCancel: () => boolean;
   onProgress: (progress: SimulationBatchProgress) => void;
@@ -721,16 +732,60 @@ export function assembleSimulationBatchReport(
   return buildBatchReport(options, orderedReports);
 }
 
+export function assemblePartialSimulationBatchReport(
+  input: SimulationOptions,
+  gameReports: GameReport[],
+): SimulationBatchReport {
+  const options = validateSimulationOptions(input);
+  const reportsBySeed = new Map<number, GameReport>();
+  const finalSeed = options.seedStart + options.games - 1;
+  for (const report of gameReports) {
+    if (!Number.isSafeInteger(report.seed) || report.seed < options.seedStart || report.seed > finalSeed) {
+      throw new Error(`Cannot assemble partial simulation report: seed ${report.seed} is outside the configured range.`);
+    }
+    if (reportsBySeed.has(report.seed)) {
+      throw new Error(`Cannot assemble partial simulation report: duplicate game seed ${report.seed}.`);
+    }
+    reportsBySeed.set(report.seed, report);
+  }
+  const orderedReports = [...reportsBySeed.values()]
+    .sort((left, right) => left.seed - right.seed)
+    .map((report) => ({ ...report, gameNumber: report.seed - options.seedStart + 1 }));
+  return buildBatchReport(options, orderedReports);
+}
+
+function runGames(
+  options: SimulationOptions,
+  profileSink?: (profile: StrategicMonteCarloDecisionProfile) => void,
+  callbacks: SimulationBatchCallbacks = {},
+  games?: GameReport[],
+): void {
+  for (let index = 0; index < options.games; index++) {
+    const seed = options.seedStart + index;
+    const gameNumber = index + 1;
+    callbacks.onGameStart?.({ gameNumber, gamesTotal: options.games, seed });
+    const game = runGame(createConfig(options, seed), options, gameNumber, profileSink);
+    games?.push(game);
+    callbacks.onGameComplete?.(game);
+  }
+}
+
+export function runSimulationGames(
+  input: SimulationOptions,
+  profileSink?: (profile: StrategicMonteCarloDecisionProfile) => void,
+  callbacks: SimulationBatchCallbacks = {},
+): void {
+  runGames(validateSimulationOptions(input), profileSink, callbacks);
+}
+
 export function runSimulationBatch(
   input: SimulationOptions,
   profileSink?: (profile: StrategicMonteCarloDecisionProfile) => void,
+  callbacks: SimulationBatchCallbacks = {},
 ): SimulationBatchReport {
   const options = validateSimulationOptions(input);
   const games: GameReport[] = [];
-  for (let index = 0; index < options.games; index++) {
-    const seed = options.seedStart + index;
-    games.push(runGame(createConfig(options, seed), options, index + 1, profileSink));
-  }
+  runGames(options, profileSink, callbacks, games);
   return buildBatchReport(options, games);
 }
 
