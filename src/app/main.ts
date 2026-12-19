@@ -124,7 +124,7 @@ type BoardSelection =
 
 const STORAGE_KEY = 'crossroads.hot-seat.replay.v1';
 const DISPLAY_PREFERENCES_KEY = 'crossroads.display-preferences.v1';
-const BOARD_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"], #board-instruction';
+const BOARD_FOCUS = '[data-board-pos][tabindex="0"], [data-board-seg][tabindex="0"], [data-inspect-character][tabindex="0"], .board-viewport';
 const FOCUS_IDENTITY_ATTRIBUTES = [
   'data-command-index',
   'data-ui-action',
@@ -1521,8 +1521,7 @@ function renderStacksAndBarriers(state: GameState): string {
 
 function renderCardWells(state: GameState): string {
   const wells = cardWellViews(state.stacks);
-  return `<section class="card card-wells" aria-labelledby="card-wells-title">
-    <h3 id="card-wells-title">Card wells</h3>
+  return `<section class="card card-wells" aria-label="Card wells">
     <div class="card-well-list">${wells
       .map((well, index) => `<section class="card-well" aria-labelledby="card-well-title-${index}">
         <div class="card-well-heading">
@@ -1714,18 +1713,15 @@ function renderGame(): string {
     ? '<p class="bot-turn-note">The bot will choose from the engine’s legal commands. Use Step bot or autoplay controls to advance.</p>'
     : renderPhaseControls(state, commandsForRender);
   const modeControls = !botTurn && state.phase === 'activation' ? boardModeControls(state, commandsForRender) : '';
-  const currentPlayer = playerLabel(state, state.currentPlayer);
+  const boardModeRow = modeControls ? `<div class="board-heading">${modeControls}</div>` : '';
   const board = renderBoard(state);
 
   return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
     <section class="board-column" aria-label="Game board">
-      <section class="card board-card" aria-labelledby="board-title">
-        <div class="board-heading">
-          <div><h3 id="board-title">Game board</h3><p>${state.phase === 'placeCharacters' ? 'Place characters on perimeter points.' : state.phase === 'placeBarriers' ? 'Place only a segment offered by the engine.' : `Current player: ${escapeHtml(currentPlayer)}`}</p></div>
-          ${modeControls}
-        </div>
-        <div class="board-viewport">${board}</div>
-        <p class="board-help" id="board-instruction" tabindex="-1">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
+      <section class="card board-card">
+        ${boardModeRow}
+        <div class="board-viewport" role="group" aria-label="Board interaction" aria-describedby="board-instruction" tabindex="-1">${board}</div>
+        <p class="board-help sr-only" id="board-instruction">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse board choices, then Enter or Space to select. Text lists are in Game controls.</p>
       </section>
     </section>
     <section class="turn-controls-panel" aria-label="Turn information and game controls">
