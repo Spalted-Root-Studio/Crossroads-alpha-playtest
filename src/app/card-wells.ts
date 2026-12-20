@@ -1,7 +1,7 @@
 import type { Card, Stack } from '../engine';
 import { cardView } from './card-view';
 
-export const STACK_NAMES = ['Crown', 'Dragon', 'Tree'] as const;
+export const STACK_NAMES = ['King\'s Reach', 'Wyrmholt', 'Elderwood'] as const;
 
 export interface CardWellView {
   name: string;

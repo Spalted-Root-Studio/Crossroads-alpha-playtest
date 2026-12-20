@@ -1616,7 +1616,6 @@ function renderCharacterStatus(state: GameState): string {
             <span class="hero-roster-token">${renderHeroTokenBadge(reference.name, `roster-${id}`, character.status)}</span>
             <span class="hero-roster-copy">
               <span class="hero-roster-name">${escapeHtml(reference.name)}${lastClaimant ? `<span class="last-claimant-roster-badge" aria-hidden="true"><img src="${COIN_PURSE_BADGE_ART}" alt="" /></span>` : ''}</span>
-              <span class="hero-roster-tier">${escapeHtml(reference.tier)} · ${escapeHtml(reference.role)}</span>
               <span class="hero-roster-check">${escapeHtml(actionLabel)}</span>
               <span class="hero-roster-check">Dash DC ${dashDc}</span>
               <span class="hero-status-label" aria-label="Status: ${status}" ${reservationDescription ? `title="${escapeHtml(reservationDescription)}"` : ''}>${status}</span>
@@ -1701,11 +1700,9 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
         <h3 id="character-info-title">${escapeHtml(reference.name)}</h3>
         ${lastClaimant ? `<span class="selected-hero-last-claimant" role="img" aria-label="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}"><img src="${COIN_PURSE_BADGE_ART}" alt="" aria-hidden="true" /><span aria-hidden="true">LAST CLAIMANT</span></span>` : ''}
         <span class="hero-tier-label">${escapeHtml(reference.tier)}</span>
-        <span class="hero-role-label">Role: ${escapeHtml(reference.role)}</span>
       </div>
     </div>
     <div class="hero-category-row">
-      <span class="hero-category-label">Archetype</span>
       ${renderHeroArchetypes(reference)}
     </div>
     <div class="hero-ability-heading">
