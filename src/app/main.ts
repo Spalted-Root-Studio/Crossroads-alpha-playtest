@@ -1693,25 +1693,36 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
         <img class="hero-portrait" src="${escapeHtml(reference.portraitUrl)}" alt="${escapeHtml(`${reference.name} pencil portrait`)}" />
         ${renderHeroTokenBadge(reference.name, `reference-${definition.id}`, character?.status ?? 'ready')}
       </div>
+
       <div class="hero-notebook-identity">
         <div class="eyebrow">Hero reference</div>
         <h3 id="character-info-title">${escapeHtml(reference.name)}</h3>
+
         ${lastClaimant ? `<span class="selected-hero-last-claimant" role="img" aria-label="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}"><img src="${COIN_PURSE_BADGE_ART}" alt="" aria-hidden="true" /><span aria-hidden="true">LAST CLAIMANT</span></span>` : ''}
-      <div class="hero-identity-badges">
-        <span class="hero-tier-label">${escapeHtml(reference.tier)}</span>
-        ${renderHeroArchetypes(reference)}
+
+        <div class="hero-identity-badges">
+          <span class="hero-tier-label">${escapeHtml(reference.tier)}</span>
+          ${renderHeroArchetypes(reference)}
+        </div>
       </div>
     </div>
-    <div class="hero-category-row">
-      ${renderHeroArchetypes(reference)}
-    </div>
+
     <div class="hero-ability-heading">
       <span class="hero-ability-kind">${escapeHtml(reference.kind)}</span>
       <strong>${escapeHtml(reference.ability)}</strong>
       <span class="hero-printed-dc">${escapeHtml(reference.dc)}</span>
     </div>
+
     <p class="hero-rules-reminder">${escapeHtml(reference.reminder)}</p>
-    <p class="hero-live-state"><span class="hero-status-label" aria-label="Status: ${escapeHtml(statusLabel)}" ${reservationDescription ? `title="${escapeHtml(reservationDescription)}"` : ''}>${escapeHtml(statusLabel)}</span>${reservationAnnouncement} · ${escapeHtml(position)}</p>
+
+    <p class="hero-live-state">
+      <span class="hero-status-label"
+        aria-label="Status: ${escapeHtml(statusLabel)}"
+        ${reservationDescription ? `title="${escapeHtml(reservationDescription)}"` : ''}>
+        ${escapeHtml(statusLabel)}
+      </span>
+      ${reservationAnnouncement} · ${escapeHtml(position)}
+    </p>
   </section>`;
 }
 
