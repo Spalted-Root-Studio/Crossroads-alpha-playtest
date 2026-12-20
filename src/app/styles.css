@@ -533,7 +533,7 @@ summary:focus-visible,
 .bot-playback-controls [role='status'] {
   min-width: 0;
   margin: 0;
-  color: var(--text-on-wood);
+  color: var(--ink);
   font-size: 0.64rem;
   font-weight: 750;
   line-height: 1.15;
@@ -925,8 +925,8 @@ summary:focus-visible,
   padding: 0.65rem 0.8rem;
   border: 0.35rem solid #43270e;
   border-radius: var(--radius-4);
-  color: var(--text-on-wood);
-  background: var(--wood-gradient);
+  color: var(--ink);
+  background: var(--parchment-gradient);
   box-shadow: var(--shadow-framed);
 }
 
@@ -940,16 +940,16 @@ summary:focus-visible,
   gap: 0.15rem;
   padding-right: 0.75rem;
   overflow: hidden;
-  border-right: 1px solid var(--wood-separator);
+  border-right: 1px solid var(--paper-separator);
 }
 
 .turn-controls-panel > .turn-prompt .eyebrow {
-  color: var(--focus-on-wood);
+  color: var(--brass-700);
 }
 
 .turn-controls-panel > .turn-prompt h2 {
   margin: 0;
-  color: var(--text-on-wood);
+  color: var(--ink);
   font-family: var(--font-display);
   font-size: clamp(0.82rem, 1.05vw, 1.1rem);
   line-height: 1.15;
@@ -957,7 +957,7 @@ summary:focus-visible,
 
 .turn-controls-panel > .turn-prompt p:not(.provisional-warning) {
   margin: 0;
-  color: var(--text-on-wood-muted);
+  color: var(--muted);
   font-size: 0.65rem;
   line-height: 1.15;
 }
@@ -1024,7 +1024,7 @@ summary:focus-visible,
   min-width: 0;
   margin: 0;
   flex: 1 1 100%;
-  color: var(--text-on-wood-muted);
+  color: var(--muted);
   font-size: 0.62rem;
   line-height: 1.15;
   overflow-wrap: anywhere;
@@ -2123,6 +2123,12 @@ summary:focus-visible,
   background-size: 128px 128px, auto, auto, auto, auto, auto, 740px 493px;
 }
 
+.turn-controls-panel {
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
 .card-well-list {
   display: grid;
   gap: 0.55rem;
@@ -2796,7 +2802,7 @@ summary:focus-visible,
   .turn-controls-panel > .turn-prompt {
     padding: 0 0 0.5rem;
     border-right: 0;
-    border-bottom: 1px solid var(--wood-separator);
+    border-bottom: 1px solid var(--paper-separator);
   }
 
   .turn-controls-panel > .controls-card {
