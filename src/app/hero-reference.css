@@ -10,6 +10,54 @@
   border: 0;
 }
 
+/* Shared Heroes panel: timber and brass frame */
+
+.hero-roster-card {
+  position: relative;
+
+  border: 0.35rem solid #43270e;
+  border-radius: var(--radius-4);
+
+  background: var(--parchment-gradient);
+  box-shadow: var(--shadow-framed);
+}
+
+/* Decorative brass border */
+
+.hero-roster-card::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: 0.35rem;
+  border-radius: inherit;
+
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      transparent 0 4px,
+      rgb(65 39 12 / 45%) 4px 5px,
+      transparent 5px 8px
+    ),
+    var(--brass-texture);
+
+  background-size: auto, 8rem;
+
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+
+  -webkit-mask-composite: xor;
+
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+
+  mask-composite: exclude;
+
+  content: "";
+  pointer-events: none;
+}
+
 .hero-roster-list {
   display: grid;
   gap: 0.5rem;
