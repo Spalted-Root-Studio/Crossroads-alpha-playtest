@@ -20,7 +20,9 @@ const TOKEN_NAMES = [
 
 const READY_SHEET = new URL('../../rulebook/laser/crossroads-tokens-ready.svg', import.meta.url).href;
 const EXHAUSTED_SHEET = new URL('../../rulebook/laser/crossroads-tokens-exhausted.svg', import.meta.url).href;
-const CARVED_WOOD_TEXTURE_ART = new URL('./assets/carved-timber-texture.jpg', import.meta.url).href;
+const WALNUT_TEXTURE_ART = new URL('./assets/walnut-texture.png', import.meta.url).href;
+const DARK_TIMBER_TEXTURE_ART = new URL('./assets/dark-timber-texture.png', import.meta.url).href;
+const BIRCH_TEXTURE_ART = new URL('./assets/birch-texture.jpg', import.meta.url).href;
 const CARVED_WOOD_TEXTURE_SIZE = 740;
 const CARVED_WOOD_TEXTURE_SEGMENT_COUNT = 4;
 const CARVED_WOOD_TEXTURE_SEGMENT_SIZE = CARVED_WOOD_TEXTURE_SIZE / CARVED_WOOD_TEXTURE_SEGMENT_COUNT;
@@ -80,6 +82,7 @@ export function carvedWoodTextureMarkup(
   y: number,
   size: number,
   instanceId: string,
+  status: CharacterStatus = 'ready',
 ): string {
   const index = TOKEN_NAMES.indexOf(name as (typeof TOKEN_NAMES)[number]);
   if (index < 0) throw new Error(`Missing carved timber texture segment for "${name}".`);
@@ -91,7 +94,7 @@ export function carvedWoodTextureMarkup(
 
   return `<svg class="carved-wood-texture" data-wood-crop="${index}" x="${svgNumber(x)}" y="${svgNumber(y)}" width="${svgNumber(size)}" height="${svgNumber(size)}" viewBox="${svgNumber(segmentX)} ${svgNumber(segmentY)} ${svgNumber(CARVED_WOOD_TEXTURE_SEGMENT_SIZE)} ${svgNumber(CARVED_WOOD_TEXTURE_SEGMENT_SIZE)}" preserveAspectRatio="none" overflow="hidden" aria-hidden="true">
       <defs><clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><circle cx="${svgNumber(segmentX + clipCenter)}" cy="${svgNumber(segmentY + clipCenter)}" r="${svgNumber(clipRadius)}" /></clipPath></defs>
-      <image href="${CARVED_WOOD_TEXTURE_ART}" x="0" y="0" width="${CARVED_WOOD_TEXTURE_SIZE}" height="${CARVED_WOOD_TEXTURE_SIZE}" preserveAspectRatio="none" clip-path="url(#${clipId})" />
+      <image href="${status === 'exhausted' ? BIRCH_TEXTURE_ART : index >= 10 ? DARK_TIMBER_TEXTURE_ART : WALNUT_TEXTURE_ART}" x="0" y="0" width="${CARVED_WOOD_TEXTURE_SIZE}" height="${CARVED_WOOD_TEXTURE_SIZE}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" />
     </svg>`;
 }
 
@@ -118,7 +121,8 @@ export function stackCrestMarkup(name: string, x: number, y: number): string {
   const crestId = STACK_CREST_IDS[name];
   if (!crestId) return '';
 
-  return `<svg class="stack-crest" x="${x - 20}" y="${y - 20}" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><use href="${STACK_CRESTS_ART}#${crestId}" /></svg>`;
+  const maskId = `stack-crest-${crestId}-${x}-${y}`;
+  return `<svg class="stack-crest" x="${x - 20}" y="${y - 20}" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><defs><mask id="${maskId}"><use href="${STACK_CRESTS_ART}#${crestId}" color="white" /></mask></defs><rect width="40" height="40" fill="url(#token-brass)" mask="url(#${maskId})" /></svg>`;
 }
 
 export interface TokenArt {
@@ -126,7 +130,7 @@ export interface TokenArt {
   viewBox: string;
   filterId: string;
   fill: string;
-  edge: string;
+  rim: string;
 }
 
 export function characterTokenArt(name: string, status: CharacterStatus): TokenArt | null {
@@ -135,22 +139,22 @@ export function characterTokenArt(name: string, status: CharacterStatus): TokenA
 
   const centerX = 18.5 + (index % 5) * 31;
   const centerY = 18.5 + Math.floor(index / 5) * 39;
+  const advanced = index >= 10;
   if (status === 'exhausted') {
     return {
       href: EXHAUSTED_SHEET,
       viewBox: `${centerX - 12.5} ${centerY - 12.5} 25 25`,
       filterId: 'token-art-exhausted',
-      fill: '#eeeae1',
-      edge: '#625a4c',
+      fill: '#e6ddc6',
+      rim: 'url(#token-timber)',
     };
   }
 
-  const advanced = index >= 10;
   return {
     href: READY_SHEET,
     viewBox: `${centerX - 12.5} ${centerY - 12.5} 25 25`,
     filterId: advanced ? 'token-art-advanced' : 'token-art-core',
     fill: advanced ? '#282723' : '#563921',
-    edge: advanced ? '#b8b19f' : '#e8c99a',
+    rim: advanced ? 'url(#token-silver)' : 'url(#token-oak)',
   };
 }

@@ -984,6 +984,8 @@ function renderBoard(state: GameState): string {
       return `<g class="stack-marker" data-stack-pos="${position}" role="img" aria-label="${escapeHtml(description)}">
         <g class="stack-token-art" transform="translate(${x} ${y}) scale(${DIGITAL_BOARD_TOKEN_SCALE}) translate(${-x} ${-y})">
           <circle class="stack-ring" cx="${x}" cy="${y}" r="${DIGITAL_STACK_MARKER_RADIUS}" />
+          <circle class="stack-ring-metal" cx="${x}" cy="${y}" r="${DIGITAL_STACK_MARKER_RADIUS}" />
+          <circle class="piece-outline" cx="${x}" cy="${y}" r="${DIGITAL_STACK_MARKER_RADIUS + 2}" />
           ${stackCrestMarkup(name, x, y)}
           <circle class="stack-count-dot" cx="${x - 25}" cy="${y - 25}" r="12" />
           <text class="stack-count" x="${x - 25}" y="${y - 21}">${count}</text>
@@ -1005,13 +1007,15 @@ function renderBoard(state: GameState): string {
       const lastClaimant = state.lastClaimingCharacterId === id;
       const claimantDescriptionId = `last-claimant-board-tooltip-${id}`;
       const art = characterTokenArt(name, status);
-      const woodTexture = art ? carvedWoodTextureMarkup(name, x - 22, y - 22, 44, `board-${id}`) : '';
+      const woodTexture = art ? carvedWoodTextureMarkup(name, x - 22, y - 22, 44, `board-${id}`, status) : '';
       const tokenArtwork = art
-        ? `<circle class="character-token-backdrop" cx="${x}" cy="${y}" r="22" fill="${art.fill}" stroke="${art.edge}" stroke-width="2" />
+        ? `<circle class="character-token-backdrop" cx="${x}" cy="${y}" r="22" fill="${art.fill}" />
           ${woodTexture}
           <svg class="character-token-art" x="${x - 22}" y="${y - 22}" width="44" height="44" viewBox="${art.viewBox}" aria-hidden="true">
             <image href="${escapeHtml(art.href)}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" filter="url(#${art.filterId})" />
-          </svg>`
+          </svg>
+          <circle class="hero-token-rim" cx="${x}" cy="${y}" r="21" style="stroke: ${art.rim}" />
+          <circle class="piece-outline" cx="${x}" cy="${y}" r="22" />`
         : `<circle class="character-disc" cx="${x}" cy="${y}" r="22" />
           ${woodTexture}
           <text class="character-abbreviation" x="${x}" y="${y + 5}">${escapeHtml(CHARACTER_ABBREVIATIONS[id] ?? name.slice(0, 2))}</text>`;
@@ -1027,17 +1031,6 @@ function renderBoard(state: GameState): string {
     .join('');
 
   return `<svg class="board-svg" viewBox="0 0 900 900" role="group" aria-label="Crossroads 9 by 9 game board. Use arrow keys to browse legal choices.">
-    <defs>
-      <filter id="token-art-core" color-interpolation-filters="sRGB">
-        <feColorMatrix type="matrix" values="-0.71 0 0 0 0.953 -0.698 0 0 0 0.851 -0.569 0 0 0 0.659 0 0 0 1 0" />
-      </filter>
-      <filter id="token-art-advanced" color-interpolation-filters="sRGB">
-        <feColorMatrix type="matrix" values="-0.631 0 0 0 0.86 -0.62 0 0 0 0.83 -0.604 0 0 0 0.78 0 0 0 1 0" />
-      </filter>
-      <filter id="token-art-exhausted" color-interpolation-filters="sRGB">
-        <feColorMatrix type="matrix" values="0.067 0 0 0 0.318 0.059 0 0 0 0.294 0.047 0 0 0 0.251 0 0 0 1 0" />
-      </filter>
-    </defs>
     <title>Crossroads game board. Coordinates run from A1 to I9.</title>
     <rect class="board-background" x="20" y="20" width="860" height="860" rx="18" />
     <g class="coordinate-label-layer" aria-hidden="true">${coordinateLabels}</g>
@@ -1560,13 +1553,15 @@ function actionCheckLabel(definition: CharacterDefinition): string {
 function renderHeroTokenBadge(name: string, instanceId: string, status: CharacterStatus = 'ready'): string {
   const art = characterTokenArt(name, status);
   if (!art) throw new Error(`Missing canonical wooden token art for "${name}".`);
-  const woodTexture = carvedWoodTextureMarkup(name, 2, 2, 40, instanceId);
-  return `<svg class="hero-token-badge" viewBox="0 0 44 44" aria-hidden="true">
-    <circle cx="22" cy="22" r="20" fill="${art.fill}" stroke="${art.edge}" stroke-width="2" />
+  const woodTexture = carvedWoodTextureMarkup(name, 2, 2, 40, instanceId, status);
+  return `<svg class="hero-token-badge status-${status}" viewBox="0 0 44 44" aria-hidden="true">
+    <circle cx="22" cy="22" r="20" fill="${art.fill}" />
     ${woodTexture}
     <svg x="0" y="0" width="44" height="44" viewBox="${escapeHtml(art.viewBox)}" aria-hidden="true">
       <image href="${escapeHtml(art.href)}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" filter="url(#${escapeHtml(art.filterId)})" />
     </svg>
+    <circle class="hero-token-rim" cx="22" cy="22" r="19" style="stroke: ${art.rim}" />
+    <circle class="piece-outline" cx="22" cy="22" r="20" />
   </svg>`;
 }
 
@@ -1699,7 +1694,7 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
     <div class="hero-notebook-heading">
       <div class="hero-portrait-frame">
         <img class="hero-portrait" src="${escapeHtml(reference.portraitUrl)}" alt="${escapeHtml(`${reference.name} pencil portrait`)}" />
-        ${renderHeroTokenBadge(reference.name, `reference-${definition.id}`)}
+        ${renderHeroTokenBadge(reference.name, `reference-${definition.id}`, character?.status ?? 'ready')}
       </div>
       <div class="hero-notebook-identity">
         <div class="eyebrow">Hero reference</div>
@@ -2574,7 +2569,37 @@ function render(options: { focus?: string } = {}): void {
     ? `<div id="feedback" class="feedback feedback-${feedback.kind}" role="${feedback.kind === 'error' ? 'alert' : 'status'}">${escapeHtml(feedback.text)}</div>`
     : '';
 
+  const brassTexture = new URL('./assets/brass-texture.jpg', import.meta.url).href;
+  const darkTimberTexture = new URL('./assets/dark-timber-texture.png', import.meta.url).href;
+  const oakTexture = new URL('./assets/oak-texture.jpg', import.meta.url).href;
+  const silverTexture = new URL('./assets/silver.jpg', import.meta.url).href;
+  const tokenFilters = ['core', 'advanced', 'exhausted'].map((tier) => `<filter id="token-art-${tier}" color-interpolation-filters="sRGB">
+    <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1 0 0 1 0" result="engraving" />
+    ${tier !== 'exhausted' ? '<feMorphology in="engraving" operator="dilate" radius=".25" result="outline-shape" /><feFlood flood-color="#43270e" result="outline-color" /><feComposite in="outline-color" in2="outline-shape" operator="in" result="outline" />' : ''}
+    <feImage href="${tier === 'exhausted' ? darkTimberTexture : tier === 'advanced' ? silverTexture : oakTexture}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" result="material" />
+    ${tier === 'core' ? '<feComponentTransfer in="material" result="lightened-material"><feFuncR type="linear" slope="1.15" intercept=".12" /><feFuncG type="linear" slope="1.15" intercept=".12" /><feFuncB type="linear" slope="1.15" intercept=".12" /></feComponentTransfer>' : ''}
+    ${tier === 'exhausted' ? '<feComponentTransfer in="material" result="muted-timber"><feFuncR type="linear" slope=".35" intercept=".08" /><feFuncG type="linear" slope=".35" intercept=".08" /><feFuncB type="linear" slope=".35" intercept=".08" /></feComponentTransfer>' : ''}
+    <feComposite in="${tier === 'core' ? 'lightened-material' : tier === 'exhausted' ? 'muted-timber' : 'material'}" in2="engraving" operator="in" result="symbol" />
+    ${tier !== 'exhausted' ? '<feMerge><feMergeNode in="outline" /><feMergeNode in="symbol" /></feMerge>' : ''}
+  </filter>`).join('');
   app!.innerHTML = `<div class="app-shell">
+    <svg class="material-definitions" aria-hidden="true" focusable="false"><defs>
+      <filter id="token-brass-brightness" color-interpolation-filters="sRGB"><feComponentTransfer>
+        <feFuncR type="linear" slope="1.75" intercept=".1" />
+        <feFuncG type="linear" slope="1.75" intercept=".1" />
+        <feFuncB type="linear" slope="1.75" intercept=".1" />
+      </feComponentTransfer></filter>
+      <pattern id="token-brass" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${brassTexture}" width="40" height="40" filter="url(#token-brass-brightness)" /></pattern>
+      <pattern id="token-timber" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${darkTimberTexture}" width="40" height="40" preserveAspectRatio="xMidYMid slice" /></pattern>
+      <filter id="token-oak-brightness" color-interpolation-filters="sRGB"><feComponentTransfer>
+        <feFuncR type="linear" slope="1.15" intercept=".12" />
+        <feFuncG type="linear" slope="1.15" intercept=".12" />
+        <feFuncB type="linear" slope="1.15" intercept=".12" />
+      </feComponentTransfer></filter>
+      <pattern id="token-oak" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${oakTexture}" width="40" height="40" preserveAspectRatio="xMidYMid slice" filter="url(#token-oak-brightness)" /></pattern>
+      <pattern id="token-silver" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${silverTexture}" width="40" height="40" preserveAspectRatio="xMidYMid slice" /></pattern>
+      ${tokenFilters}
+    </defs></svg>
     <header class="app-header">
       <div class="brand">
         <h1 aria-label="Crossroads">CR<svg class="compass-o" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
@@ -2589,7 +2614,7 @@ function render(options: { focus?: string } = {}): void {
     ${feedbackMarkup}
     ${session ? renderGame() : renderSetup()}
     <footer class="app-footer">
-      <span>Engine ${escapeHtml(ENGINE_VERSION)} · Digital ruleset ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} · Rulebook ${escapeHtml(RULEBOOK.commit.slice(0, 7))} · All legal choices are engine-generated</span>
+      <span>Engine ${escapeHtml(ENGINE_VERSION)} · Rulebook ${escapeHtml(RULEBOOK.commit.slice(0, 7))} · All legal choices are engine-generated</span>
       <span class="app-footer-copyright">&copy; 2026 Spalted Root Studio</span>
     </footer>
   </div>`;

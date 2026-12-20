@@ -45,6 +45,7 @@
   --text-on-wood-muted: #e3cf9f;
   --map-contour: rgb(231 197 132 / 8%);
   --dark-timber-image: url("./assets/dark-timber-texture.png");
+  --brass-texture: url("./assets/brass-texture.jpg");
   --pigment-grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='128'%20height='128'%20viewBox='0%200%20128%20128'%3E%3Cfilter%20id='grain'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.22'%20numOctaves='3'%20seed='17'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20type='saturate'%20values='0'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23grain)'%20opacity='.08'/%3E%3C/svg%3E");
   --wood-grain:
     radial-gradient(ellipse at 14% 8%, rgb(207 157 82 / 12%), transparent 57%),
@@ -145,7 +146,6 @@
   --legal-selection: #ffd76f;
   --legal-block-border: #29362c;
   --legal-block-surface: #66745f;
-  --surface-stack-ring: #563921;
   --stack-ring-brass: #e8c99a;
   --ink-stack-crest: #f3d9a8;
   --playing-card-face: #fff8e7;
@@ -264,15 +264,31 @@ summary:focus-visible,
 }
 
 .app-header {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-4);
   padding: 0.45rem clamp(0.75rem, 2vw, 1.5rem);
   color: var(--text-on-wood);
-  border-bottom: 2px solid var(--brass-500);
+  border-bottom: 0.35rem solid #43270e;
   background: var(--wood-gradient);
   box-shadow: 0 3px 14px rgb(20 12 6 / 32%);
+}
+
+.app-header::after {
+  position: absolute;
+  right: 0;
+  bottom: -0.35rem;
+  left: 0;
+  height: 0.35rem;
+  background-image:
+    repeating-linear-gradient(45deg, transparent 0 4px, rgb(65 39 12 / 45%) 4px 5px, transparent 5px 8px),
+    var(--brass-texture);
+  background-size: auto, 8rem;
+  box-shadow: inset 0 1px rgb(255 230 165 / 70%), inset 0 -1px #43270e;
+  content: "";
+  pointer-events: none;
 }
 
 .brand {
@@ -430,7 +446,7 @@ summary:focus-visible,
   max-width: min(16rem, calc(100vw - 1rem));
   gap: 0.2rem;
   padding: var(--space-1);
-  border: 2px solid var(--brass-500);
+  border: var(--border-parchment);
   border-radius: var(--radius-3);
   background: var(--parchment-gradient);
   box-shadow: var(--shadow-brass-inset), 0 8px 18px rgb(28 17 9 / 35%);
@@ -802,6 +818,7 @@ summary:focus-visible,
   gap: 0.55rem 1rem;
   margin: 0.25rem 0 1.2rem;
   padding: 0.8rem 1rem;
+  border: var(--border-parchment);
   border-radius: 0.7rem;
   background: var(--parchment-warm-gradient);
   font-size: 0.84rem;
@@ -879,10 +896,6 @@ summary:focus-visible,
   grid-area: roster;
 }
 
-.roster-column .status-card {
-  border-top: 4px solid var(--table-wood);
-}
-
 .roster-column .character-status-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
@@ -904,6 +917,7 @@ summary:focus-visible,
 }
 
 .turn-controls-panel {
+  position: relative;
   display: grid;
   grid-area: turn-controls;
   min-width: 0;
@@ -913,7 +927,7 @@ summary:focus-visible,
   align-items: stretch;
   gap: var(--space-3);
   padding: 0.65rem 0.8rem;
-  border: var(--border-frame);
+  border: 0.35rem solid #43270e;
   border-radius: var(--radius-4);
   color: var(--text-on-wood);
   background: var(--wood-gradient);
@@ -1177,10 +1191,6 @@ summary:focus-visible,
   min-width: 0;
 }
 
-.character-info-card {
-  border-left: 4px solid var(--brass-500);
-}
-
 .card {
   padding: var(--space-4);
 }
@@ -1225,8 +1235,8 @@ summary:focus-visible,
 
 .board-card {
   padding: 0.85rem;
-  border: var(--border-board-frame);
-  box-shadow: var(--shadow-framed);
+  border: var(--border-parchment);
+  box-shadow: var(--shadow-paper);
 }
 
 .board-heading,
@@ -1274,8 +1284,6 @@ summary:focus-visible,
 
 .board-background {
   fill: transparent;
-  stroke: var(--table-wood-light);
-  stroke-width: 2;
 }
 
 .board-edge {
@@ -1344,9 +1352,40 @@ summary:focus-visible,
 }
 
 .stack-ring {
-  fill: var(--surface-stack-ring);
-  stroke: var(--stack-ring-brass);
+  fill: url(#token-timber);
+  stroke: #43270e;
+  stroke-width: 6;
+}
+
+.stack-ring-metal,
+.hero-token-rim {
+  fill: none;
+  stroke: url(#token-brass);
   stroke-width: 4;
+  pointer-events: none;
+}
+
+.hero-token-rim {
+  stroke-width: 2;
+}
+
+.status-exhausted > .hero-token-rim {
+  stroke-width: 1;
+}
+
+.piece-outline {
+  fill: none;
+  stroke: #43270e;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.material-definitions {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 .stack-crest {
@@ -1474,30 +1513,17 @@ summary:focus-visible,
 .carved-wood-texture {
   overflow: hidden;
   pointer-events: none;
-  opacity: 0.52;
+  opacity: 1;
   user-select: none;
-  filter: brightness(var(--wood-tone-brightness, 1));
 }
 
-.carved-wood-texture[data-wood-crop="0"] { --wood-tone-brightness: 1.18; }
-.carved-wood-texture[data-wood-crop="2"] { --wood-tone-brightness: 0.96; }
-.carved-wood-texture[data-wood-crop="4"] { --wood-tone-brightness: 1.47; }
-.carved-wood-texture[data-wood-crop="5"] { --wood-tone-brightness: 1.43; }
-.carved-wood-texture[data-wood-crop="6"] { --wood-tone-brightness: 1.29; }
-.carved-wood-texture[data-wood-crop="7"] { --wood-tone-brightness: 1.23; }
-.carved-wood-texture[data-wood-crop="8"] { --wood-tone-brightness: 1.26; }
-.carved-wood-texture[data-wood-crop="9"] { --wood-tone-brightness: 1.16; }
-.carved-wood-texture[data-wood-crop="10"],
-.carved-wood-texture[data-wood-crop="11"],
-.carved-wood-texture[data-wood-crop="12"],
-.carved-wood-texture[data-wood-crop="13"],
-.carved-wood-texture[data-wood-crop="14"] {
-  --wood-tone-brightness: 0.9;
-}
-
-.status-exhausted .carved-wood-texture {
-  opacity: 0.24;
-  filter: grayscale(1) brightness(var(--wood-tone-brightness, 1));
+.status-exhausted > .carved-wood-texture,
+.status-exhausted > .character-token-backdrop,
+.hero-token-badge.status-exhausted > circle,
+.status-exhausted > .character-token-art,
+.hero-token-badge.status-exhausted > svg,
+.status-exhausted > .hero-token-rim {
+  filter: grayscale(1);
 }
 
 .character-token-backdrop {
@@ -2069,12 +2095,32 @@ summary:focus-visible,
 }
 
 .card-wells {
+  position: relative;
   padding: 0.65rem;
-  border: var(--border-frame);
+  border: 0.35rem solid #43270e;
   border-radius: var(--radius-4);
   color: var(--text-on-wood);
   background: var(--wood-gradient);
   box-shadow: var(--shadow-framed);
+}
+
+.turn-controls-panel::after,
+.card-wells::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: 0.35rem;
+  border-radius: inherit;
+  background-image:
+    repeating-linear-gradient(45deg, transparent 0 4px, rgb(65 39 12 / 45%) 4px 5px, transparent 5px 8px),
+    var(--brass-texture);
+  background-size: auto, 8rem;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  content: "";
+  pointer-events: none;
 }
 
 .app-header,
@@ -2099,7 +2145,7 @@ summary:focus-visible,
   min-width: 0;
   gap: 0.35rem;
   padding: 0.4rem;
-  border: var(--border-brass);
+  border: var(--border-parchment);
   border-radius: var(--radius-2);
   color: var(--ink);
   background: var(--parchment-warm-gradient);
@@ -2132,9 +2178,13 @@ summary:focus-visible,
   width: 1.7rem;
   height: 1.7rem;
   place-items: center;
-  border: 1px solid var(--stack-ring-brass);
+  border: 3px solid transparent;
   border-radius: 50%;
-  background: var(--surface-stack-ring);
+  background: var(--dark-timber-image) center / cover padding-box,
+    linear-gradient(rgb(255 231 168 / 35%), rgb(255 231 168 / 35%)) border-box,
+    var(--brass-texture) border-box;
+  background-size: cover, auto, 3rem;
+  outline: 1px solid #43270e;
   box-shadow: var(--shadow-metal);
 }
 
@@ -2148,7 +2198,7 @@ summary:focus-visible,
   min-height: 6rem;
   place-items: center;
   padding: 0.35rem;
-  border: 1px solid var(--brass-700);
+  border: var(--border-parchment);
   border-radius: var(--radius-2);
   background: var(--parchment-gradient);
   box-shadow: var(--shadow-brass-inset), inset 0 1px 5px rgb(104 69 29 / 18%);
@@ -2241,7 +2291,6 @@ summary:focus-visible,
 
 .result-card {
   padding: 1rem 1.2rem;
-  border-color: var(--brass-700);
   background: var(--parchment-gradient);
 }
 
@@ -2417,7 +2466,6 @@ summary:focus-visible,
     grid-area: board;
     grid-template-rows: auto minmax(0, 1fr);
     padding: 0.6rem;
-    border-width: 0.3rem;
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .board-card:not(:has(.board-heading)) {
@@ -2519,7 +2567,6 @@ summary:focus-visible,
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .board-column > .board-card {
     padding: 0.45rem;
-    border-width: 0.25rem;
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .turn-controls-panel {

@@ -164,6 +164,19 @@
   width: min(100%, 12rem);
 }
 
+.hero-notebook-card[data-reference-character='assassin'] .hero-portrait-frame::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 0.3rem;
+  background-image: var(--pigment-grain);
+  content: "";
+  pointer-events: none;
+}
+
+.hero-notebook-card[data-reference-character='assassin'] .hero-portrait {
+  filter: saturate(0.82) contrast(0.96);
+}
+
 .hero-notebook-identity {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -186,6 +199,7 @@
 
 .hero-portrait-frame > .hero-token-badge {
   position: absolute;
+  z-index: 1;
   right: -0.5rem;
   bottom: -0.5rem;
   width: 3.45rem;
