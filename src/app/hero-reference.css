@@ -271,11 +271,18 @@
   height: 1.6675rem;
 }
 
-.hero-category-row {
+.hero-identity-badges {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.hero-identity-badges .hero-tier-label,
+.hero-identity-badges .hero-pennant {
+  margin: 0;
+  flex: 0 0 auto;
 }
 
 .hero-pennant {

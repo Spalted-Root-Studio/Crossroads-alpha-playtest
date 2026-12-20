@@ -1697,11 +1697,10 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
         <div class="eyebrow">Hero reference</div>
         <h3 id="character-info-title">${escapeHtml(reference.name)}</h3>
         ${lastClaimant ? `<span class="selected-hero-last-claimant" role="img" aria-label="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}"><img src="${COIN_PURSE_BADGE_ART}" alt="" aria-hidden="true" /><span aria-hidden="true">LAST CLAIMANT</span></span>` : ''}
+      <div class="hero-identity-badges">
         <span class="hero-tier-label">${escapeHtml(reference.tier)}</span>
+        ${renderHeroArchetypes(reference)}
       </div>
-    </div>
-    <div class="hero-category-row">
-      ${renderHeroArchetypes(reference)}
     </div>
     <div class="hero-ability-heading">
       <span class="hero-ability-kind">${escapeHtml(reference.kind)}</span>
