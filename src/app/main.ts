@@ -2571,15 +2571,13 @@ function render(options: { focus?: string } = {}): void {
 
   const brassTexture = new URL('./assets/brass-texture.jpg', import.meta.url).href;
   const darkTimberTexture = new URL('./assets/dark-timber-texture.png', import.meta.url).href;
-  const oakTexture = new URL('./assets/oak-texture.jpg', import.meta.url).href;
+  const birchTexture = new URL('./assets/birch-texture.jpg', import.meta.url).href;
   const silverTexture = new URL('./assets/silver.jpg', import.meta.url).href;
   const tokenFilters = ['core', 'advanced', 'exhausted'].map((tier) => `<filter id="token-art-${tier}" color-interpolation-filters="sRGB">
     <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1 0 0 1 0" result="engraving" />
     ${tier !== 'exhausted' ? '<feMorphology in="engraving" operator="dilate" radius=".25" result="outline-shape" /><feFlood flood-color="#43270e" result="outline-color" /><feComposite in="outline-color" in2="outline-shape" operator="in" result="outline" />' : ''}
-    <feImage href="${tier === 'exhausted' ? darkTimberTexture : tier === 'advanced' ? silverTexture : oakTexture}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" result="material" />
-    ${tier === 'core' ? '<feComponentTransfer in="material" result="lightened-material"><feFuncR type="linear" slope="1.15" intercept=".12" /><feFuncG type="linear" slope="1.15" intercept=".12" /><feFuncB type="linear" slope="1.15" intercept=".12" /></feComponentTransfer>' : ''}
-    ${tier === 'exhausted' ? '<feComponentTransfer in="material" result="muted-timber"><feFuncR type="linear" slope=".35" intercept=".08" /><feFuncG type="linear" slope=".35" intercept=".08" /><feFuncB type="linear" slope=".35" intercept=".08" /></feComponentTransfer>' : ''}
-    <feComposite in="${tier === 'core' ? 'lightened-material' : tier === 'exhausted' ? 'muted-timber' : 'material'}" in2="engraving" operator="in" result="symbol" />
+    <feImage href="${tier === 'core' ? birchTexture : tier === 'advanced' ? silverTexture : darkTimberTexture}" x="0" y="0" width="161" height="133" preserveAspectRatio="none" result="material" />
+    <feComposite in="material" in2="engraving" operator="in" result="symbol" />
     ${tier !== 'exhausted' ? '<feMerge><feMergeNode in="outline" /><feMergeNode in="symbol" /></feMerge>' : ''}
   </filter>`).join('');
   app!.innerHTML = `<div class="app-shell">
@@ -2591,12 +2589,7 @@ function render(options: { focus?: string } = {}): void {
       </feComponentTransfer></filter>
       <pattern id="token-brass" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${brassTexture}" width="40" height="40" filter="url(#token-brass-brightness)" /></pattern>
       <pattern id="token-timber" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${darkTimberTexture}" width="40" height="40" preserveAspectRatio="xMidYMid slice" /></pattern>
-      <filter id="token-oak-brightness" color-interpolation-filters="sRGB"><feComponentTransfer>
-        <feFuncR type="linear" slope="1.15" intercept=".12" />
-        <feFuncG type="linear" slope="1.15" intercept=".12" />
-        <feFuncB type="linear" slope="1.15" intercept=".12" />
-      </feComponentTransfer></filter>
-      <pattern id="token-oak" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${oakTexture}" width="40" height="40" preserveAspectRatio="xMidYMid slice" filter="url(#token-oak-brightness)" /></pattern>
+      <pattern id="token-birch" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${birchTexture}" width="40" height="40" preserveAspectRatio="xMidYMid slice" /></pattern>
       <pattern id="token-silver" patternUnits="userSpaceOnUse" width="40" height="40"><image href="${silverTexture}" width="40" height="40" preserveAspectRatio="xMidYMid slice" /></pattern>
       ${tokenFilters}
     </defs></svg>

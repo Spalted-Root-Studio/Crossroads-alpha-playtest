@@ -155,6 +155,6 @@ export function characterTokenArt(name: string, status: CharacterStatus): TokenA
     viewBox: `${centerX - 12.5} ${centerY - 12.5} 25 25`,
     filterId: advanced ? 'token-art-advanced' : 'token-art-core',
     fill: advanced ? '#282723' : '#563921',
-    rim: advanced ? 'url(#token-silver)' : 'url(#token-oak)',
+    rim: advanced ? 'url(#token-silver)' : 'url(#token-birch)',
   };
 }

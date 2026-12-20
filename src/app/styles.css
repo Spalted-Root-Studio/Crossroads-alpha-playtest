@@ -34,7 +34,7 @@
   --paper-input: #fbf2df;
   --paper-edge: #b79a62;
   --board-parchment: #f2e3bf;
-  --board-edge: #806342;
+  --board-edge: #50351e;
   --parchment-image: url("./assets/parchment-texture.jpg");
   --parchment-image-surface:
     linear-gradient(180deg, rgb(255 247 222 / 30%), rgb(235 216 179 / 24%)),
@@ -99,11 +99,6 @@
     var(--parchment-grain),
     var(--parchment-image-surface),
     linear-gradient(180deg, var(--paper-highlight) 0%, var(--paper-hover) 100%);
-  --board-parchment-surface:
-    var(--pigment-grain),
-    var(--parchment-gloss),
-    var(--parchment-grain),
-    var(--parchment-image-surface);
   --shadow-brass-inset:
     inset 0 1px 0 rgb(255 246 205 / 58%),
     inset 0 -1px 0 rgb(100 63 19 / 32%);
@@ -132,15 +127,16 @@
   --focus: #155eef;
   --focus-on-wood: #ffe294;
   --danger: #8d342b;
-  --legal-move: #2f784a;
-  --legal-move-segment: #4a925e;
-  --legal-move-wash: rgb(80 147 91 / 15%);
-  --legal-move-wash-active: rgb(71 137 84 / 35%);
-  --legal-target: #1b66b1;
-  --legal-target-wash: rgb(27 102 177 / 16%);
+  --legal-move: #1b6338;
+  --legal-move-segment: #1b6338;
+  --legal-move-wash: rgb(39 125 66 / 28%);
+  --legal-move-wash-active: rgb(39 125 66 / 42%);
+  --legal-target: #12518b;
+  --legal-target-wash: rgb(18 81 139 / 24%);
   --legal-target-surface: #edf5ff;
-  --legal-placement: #9c6a19;
-  --legal-placement-wash: rgb(179 131 49 / 14%);
+  --legal-placement: #80500c;
+  --legal-placement-wash: rgb(174 111 18 / 28%);
+  --legal-placement-wash-active: rgb(174 111 18 / 42%);
   --legal-barrier: #9b4134;
   --legal-ward: #8b5c18;
   --legal-selection: #ffd76f;
@@ -1235,8 +1231,12 @@ summary:focus-visible,
 
 .board-card {
   padding: 0.85rem;
-  border: var(--border-parchment);
-  box-shadow: var(--shadow-paper);
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: url("./assets/board-parchment-map.webp");
+  background-size: 100% 100%;
+  box-shadow: none;
 }
 
 .board-heading,
@@ -1259,14 +1259,10 @@ summary:focus-visible,
 .board-viewport {
   overflow: auto;
   overscroll-behavior: contain;
-  border: var(--border-brass);
-  border-radius: var(--radius-3);
-  background-color: var(--board-parchment);
-  background-image: var(--board-parchment-surface);
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: cover;
-  box-shadow: var(--shadow-brass-inset), inset 0 1px 7px rgb(86 57 29 / 18%);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .board-viewport:focus-visible {
@@ -1293,7 +1289,7 @@ summary:focus-visible,
 }
 
 .coordinate-label {
-  fill: var(--muted);
+  fill: var(--board-edge);
   font-family: inherit;
   font-size: 17px;
   font-weight: 700;
@@ -1322,7 +1318,7 @@ summary:focus-visible,
 .destination-marker {
   fill: var(--legal-move-wash);
   stroke: var(--legal-move);
-  stroke-width: 4;
+  stroke-width: 5;
   pointer-events: none;
 }
 
@@ -1335,7 +1331,7 @@ summary:focus-visible,
 .target-marker {
   fill: none;
   stroke: var(--legal-target);
-  stroke-width: 4;
+  stroke-width: 5;
   stroke-dasharray: 3 3;
   pointer-events: none;
 }
@@ -1346,6 +1342,11 @@ summary:focus-visible,
   stroke-width: 6;
 }
 
+.board-node:hover .placement-marker,
+.board-node:focus-visible .placement-marker {
+  fill: var(--legal-placement-wash-active);
+}
+
 .board-node:hover .target-marker,
 .board-node:focus-visible .target-marker {
   fill: var(--legal-target-wash);
@@ -1353,8 +1354,7 @@ summary:focus-visible,
 
 .stack-ring {
   fill: url(#token-timber);
-  stroke: #43270e;
-  stroke-width: 6;
+  stroke: none;
 }
 
 .stack-ring-metal,
@@ -1486,14 +1486,14 @@ summary:focus-visible,
   stroke: var(--legal-move-segment);
   stroke-width: 4;
   stroke-linecap: round;
-  opacity: 0.35;
+  opacity: 0.8;
   pointer-events: none;
 }
 
 .segment-choice-target .segment-marker {
-  stroke: #1b66b1;
+  stroke: var(--legal-target);
   stroke-dasharray: 4 4;
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 .segment-target:hover .segment-marker,
@@ -1515,15 +1515,6 @@ summary:focus-visible,
   pointer-events: none;
   opacity: 1;
   user-select: none;
-}
-
-.status-exhausted > .carved-wood-texture,
-.status-exhausted > .character-token-backdrop,
-.hero-token-badge.status-exhausted > circle,
-.status-exhausted > .character-token-art,
-.hero-token-badge.status-exhausted > svg,
-.status-exhausted > .hero-token-rim {
-  filter: grayscale(1);
 }
 
 .character-token-backdrop {
