@@ -1137,11 +1137,9 @@ function renderSetup(): string {
       <label class="seat-field bot-strategy-field" for="player-${number}-strategy" hidden>
         <span>Seat ${number} bot strategy</span>
         <select id="player-${number}-strategy" name="player-${number}-strategy" disabled>
-          <option value="hybrid" selected>Hybrid</option>
-          <option value="pointFocused">Point-focused</option>
-          <option value="obstructionFocused">Obstruction-focused</option>
-          <option value="planAhead">Plan ahead</option>
-          <option value="strategicMonteCarlo">Strategic Monte Carlo</option>
+          <option value="hybrid" selected>Townsfolk</option>
+          <option value="planAhead">Mystic</option>
+          <option value="strategicMonteCarlo">Strategist</option>
         </select>
       </label>
     </div>`;
