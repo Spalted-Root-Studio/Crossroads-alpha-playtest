@@ -293,6 +293,38 @@
   border-radius: 0 0.5rem 0.5rem 0;
 }
 
+/* Compact combined archetype pennant */
+
+.hero-pennant-combined {
+  display: inline-flex;
+  align-items: stretch;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+
+  border: 1px solid #49351e;
+  border-radius: 0.3rem;
+
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.hero-archetype-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 1.45rem;
+  padding: 0.3rem 0.35rem;
+
+  color: #ffffff;
+}
+
+.hero-archetype-segment + .hero-archetype-segment {
+  border-left: 1px solid rgba(255, 255, 255, 0.3);
+}
+
 /* Attack: dark red */
 .hero-pennant-attack,
 .hero-archetype-attack {

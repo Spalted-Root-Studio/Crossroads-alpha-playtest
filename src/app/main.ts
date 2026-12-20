@@ -1565,15 +1565,28 @@ function renderHeroTokenBadge(name: string, instanceId: string, status: Characte
 
 function renderHeroArchetypes(reference: HeroReference): string {
   if (reference.archetype) {
-    return `<span class="hero-pennant hero-pennant-${reference.archetype.toLowerCase()}">${escapeHtml(reference.archetype)}</span>`;
+    return `<span class="hero-pennant hero-pennant-${reference.archetype.toLowerCase()}">
+      ${escapeHtml(reference.archetype)}
+    </span>`;
   }
+
   const archetypes = reference.archetypes;
-  if (!archetypes?.length) throw new Error(`Missing archetype presentation for "${reference.name}".`);
-  return `<span class="hero-pennant hero-pennant-all">
-    <strong>ALL</strong>
-    <span class="hero-archetype-list">${archetypes
-      .map((archetype) => `<span class="hero-archetype-pill hero-archetype-${archetype.toLowerCase()}">${escapeHtml(archetype)}</span>`)
-      .join('')}</span>
+
+  if (!archetypes?.length) {
+    throw new Error(`Missing archetype presentation for "${reference.name}".`);
+  }
+
+  return `<span
+    class="hero-pennant-combined"
+    role="img"
+    aria-label="${escapeHtml(archetypes.join(', '))}"
+    title="${escapeHtml(archetypes.join(', '))}"
+  >
+    ${archetypes.map((archetype) => `
+      <span class="hero-archetype-segment hero-archetype-${archetype.toLowerCase()}" aria-hidden="true">
+        ${escapeHtml(archetype.charAt(0))}
+      </span>
+    `).join('')}
   </span>`;
 }
 
