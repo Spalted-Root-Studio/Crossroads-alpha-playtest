@@ -926,8 +926,17 @@ summary:focus-visible,
   border: 0.35rem solid #43270e;
   border-radius: var(--radius-4);
   color: var(--ink);
-  background: var(--parchment-gradient);
-  box-shadow: var(--shadow-framed);
+  background-color: #e9d6ad;
+  background-image:
+    linear-gradient(
+      rgb(233 214 173 / 25%),
+      rgb(233 214 173 / 25%)
+    ),
+    var(--parchment-image);
+
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;  box-shadow: var(--shadow-framed);
 }
 
 .turn-controls-panel > .turn-prompt {
@@ -2116,7 +2125,6 @@ summary:focus-visible,
 
 .app-header,
 .toolbar-menu-toggle,
-.turn-controls-panel,
 .card-wells {
   background-position: center, center, center, center, center, center, center;
   background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat, repeat;
