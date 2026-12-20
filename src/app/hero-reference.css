@@ -285,6 +285,13 @@
   flex: 0 0 auto;
 }
 
+.hero-category-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .hero-pennant {
   display: inline-flex;
   flex-wrap: wrap;

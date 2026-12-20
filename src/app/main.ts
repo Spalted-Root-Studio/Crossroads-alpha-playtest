@@ -1702,6 +1702,9 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
         ${renderHeroArchetypes(reference)}
       </div>
     </div>
+    <div class="hero-category-row">
+      ${renderHeroArchetypes(reference)}
+    </div>
     <div class="hero-ability-heading">
       <span class="hero-ability-kind">${escapeHtml(reference.kind)}</span>
       <strong>${escapeHtml(reference.ability)}</strong>
