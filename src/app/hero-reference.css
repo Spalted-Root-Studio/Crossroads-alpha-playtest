@@ -18,7 +18,18 @@
   border: 0.35rem solid #43270e;
   border-radius: var(--radius-4);
 
-  background: var(--parchment-gradient);
+  background-color: #e9d6ad;
+  background-image:
+    linear-gradient(
+      rgb(233 214 173 / 25%),
+      rgb(233 214 173 / 25%)
+    ),
+    var(--parchment-image);
+
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+
   box-shadow: var(--shadow-framed);
 }
 
