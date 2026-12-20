@@ -2411,7 +2411,7 @@ summary:focus-visible,
     width: 100%;
     min-height: 0;
     flex: 1 1 0;
-    grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(9rem, 10rem) minmax(18rem, 21rem);
+    grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(9rem, 10rem) minmax(18rem, 24rem);
     grid-template-areas:
       "roster board wells inspector"
       "roster turn-controls turn-controls turn-controls";
@@ -2527,7 +2527,7 @@ summary:focus-visible,
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column:not(:has(> .pieces-card)) {
     align-content: stretch;
-    grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column:not(:has(> .pieces-card)) > .character-info-card,
