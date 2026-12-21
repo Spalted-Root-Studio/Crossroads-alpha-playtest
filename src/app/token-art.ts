@@ -127,7 +127,7 @@ export function stackCrestMarkup(name: string, x: number, y: number): string {
     viewBox="0 0 40 40"
     aria-hidden="true"
   >
-    <rect x="0" y="0" width="40" height="40" fill="#ff0000" />
+    <rect x="0" y="0" width="40" height="40" fill="url(#token-brass)" />
   </svg>`;
 }
 
