@@ -3069,11 +3069,3 @@ summary:focus-visible,
     outline-offset: 2px;
   }
 }
-
-.stack-crest,
-.stack-crest path,
-.stack-crest text {
-  color: #ff0000 !important;
-  fill: #ff0000 !important;
-  stroke: #ff0000 !important;
-}
