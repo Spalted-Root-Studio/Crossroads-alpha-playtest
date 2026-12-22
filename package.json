@@ -1,20 +1,30 @@
 {
-  "name": "crossroads-alpha-playtest",
+  "name": "crossroads-playtest",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local browser-playable Crossroads alpha playtest.",
+  "description": "Crossroads digital playtest: full 15-character engine and hot-seat app",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
+    "simulate": "vite build --ssr scripts/simulate.ts --outDir .simulation-build --emptyOutDir && node .simulation-build/simulate.js",
+    "simulate:profiles": "vite build --ssr scripts/simulate-profiles.ts --outDir .simulation-build --emptyOutDir && node .simulation-build/simulate-profiles.js",
+    "profile:strategic-monte-carlo": "vite build --ssr scripts/profile-strategic-monte-carlo.ts --outDir .simulation-build --emptyOutDir && node .simulation-build/profile-strategic-monte-carlo.js",
     "test": "vitest run --config vitest.config.ts",
+    "test:browser": "playwright test",
+    "test:browser:12d": "playwright test --project=chromium-12d --project=chrome-12d --project=edge-12d --project=firefox-12d --project=webkit-desktop-12d --project=webkit-mobile-safari-12d --project=chromium-android-12d --project=chrome-android-emulation-12d",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^22.20.7",
+    "@types/three": "^0.188.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
   }
 }
