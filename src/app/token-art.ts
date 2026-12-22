@@ -123,13 +123,28 @@ export function stackCrestMarkup(name: string, x: number, y: number): string {
 
   const maskId = `stack-crest-${crestId}-${x}-${y}`;
 
-  return `<svg class="stack-crest" x="${x - 20}" y="${y - 20}" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+  return `<svg
+    class="stack-crest"
+    x="${x - 20}"
+    y="${y - 20}"
+    width="40"
+    height="40"
+    viewBox="0 0 40 40"
+    aria-hidden="true"
+  >
     <defs>
-      <mask id="${maskId}">
-        <use href="${STACK_CRESTS_ART}#${crestId}" fill="white" />
+      <mask id="${maskId}" maskUnits="userSpaceOnUse"
+            x="0" y="0" width="40" height="40">
+        <circle cx="20" cy="20" r="15" fill="white" />
       </mask>
     </defs>
-    <rect width="40" height="40" fill="red" mask="url(#${maskId})" />
+
+    <rect
+      width="40"
+      height="40"
+      fill="url(#token-brass)"
+      mask="url(#${maskId})"
+    />
   </svg>`;
 }
 
