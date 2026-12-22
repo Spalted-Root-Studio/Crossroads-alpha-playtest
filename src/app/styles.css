@@ -2183,12 +2183,11 @@ summary:focus-visible,
   width: 1.7rem;
   height: 1.7rem;
   place-items: center;
-  border: 3px solid transparent;
+  border: 2px solid transparent;
   border-radius: 50%;
-  background: var(--dark-timber-image) center / cover padding-box,
-    linear-gradient(rgb(255 231 168 / 35%), rgb(255 231 168 / 35%)) border-box,
-    var(--brass-texture) border-box;
-  background-size: cover, auto, 3rem;
+  background:
+    var(--dark-timber-image) center / cover padding-box,
+    var(--brass-texture) center / 3rem border-box;
   outline: 1px solid #43270e;
   box-shadow: var(--shadow-metal);
 }
