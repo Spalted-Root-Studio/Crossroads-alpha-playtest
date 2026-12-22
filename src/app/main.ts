@@ -1760,21 +1760,25 @@ function renderDiceTray(state: GameState): string {
   const rolls = state.log.filter(
     (entry) => entry.type === 'check' || entry.type === 'barrierRoll'
   );
+
   const latest = rolls.at(-1);
+
   const result = latest
-  ? `<div class="dice-tray-result">
-      <div class="dice-tray-die" aria-hidden="true">
-        ${typeof latest.data?.roll === 'number' ? latest.data.roll : '—'}
-      </div>
-      <div class="dice-tray-outcome">
-        <strong>${escapeHtml(
-          latest.type === 'barrierRoll'
-            ? latest.text
-            : latest.text
-        )}</strong>
-      </div>
-    </div>`
-  : '<p class="dice-tray-empty">No roll yet</p>';
+    ? `<div class="dice-tray-result">
+        <div class="dice-tray-die" aria-hidden="true">
+          ${typeof latest.data?.roll === 'number' ? latest.data.roll : '—'}
+        </div>
+        <div class="dice-tray-outcome">
+          <strong>${escapeHtml(latest.text)}</strong>
+        </div>
+      </div>`
+    : '<p class="dice-tray-empty">No roll yet</p>';
+
+  return `<section class="card dice-tray" aria-label="Dice tray">
+    <div role="status" aria-live="polite" aria-atomic="true">
+      ${result}
+    </div>
+  </section>`;
 }
 
 function renderStacksAndBarriers(state: GameState): string {
