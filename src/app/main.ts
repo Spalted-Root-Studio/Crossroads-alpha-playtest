@@ -1757,8 +1757,10 @@ function syncPointerHeroPreview(): void {
 }
 
 function renderDiceTray(state: GameState): string {
-  const checks = state.log.filter((entry) => entry.type === 'check');
-  const latest = checks.at(-1);
+  const rolls = state.log.filter(
+    (entry) => entry.type === 'check' || entry.type === 'barrierRoll'
+  );
+  const latest = rolls.at(-1);
   const result = latest
   ? `<div class="dice-tray-result">
       <div class="dice-tray-die" aria-hidden="true">
@@ -1769,11 +1771,6 @@ function renderDiceTray(state: GameState): string {
       </div>
     </div>`
   : '<p class="dice-tray-empty">No roll yet</p>';
-  return `<section class="card dice-tray" aria-label="Dice tray">
-    <div role="status" aria-live="polite" aria-atomic="true">
-      ${result}
-    </div>
-  </section>`;
 }
 
 function renderStacksAndBarriers(state: GameState): string {
