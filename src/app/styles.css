@@ -3084,7 +3084,7 @@ summary:focus-visible,
   display: flex;
   flex-direction: column;
   justify-content: center;
-
+  min-height: 8rem;
   padding: 1rem;
   border: 2px solid #172b20;
   border-radius: 0.65rem;
@@ -3120,6 +3120,11 @@ summary:focus-visible,
 
 /* Recessed felt interior */
 .dice-tray > [role="status"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -3131,7 +3136,9 @@ summary:focus-visible,
 .dice-tray-result {
   display: flex;
   align-items: center;
-  gap: 0.8rem;
+  justify-content: center;
+  gap: 1rem;
+  width: 100%;
   margin: 0;
 }
 
@@ -3187,4 +3194,21 @@ summary:focus-visible,
 
 .dice-tray .recent-rolls ol {
   color: #f1dfb5;
+}
+
+.dice-tray-outcome {
+  flex: 1;
+  min-width: 0;
+}
+
+.dice-tray-outcome strong {
+  display: block;
+  color: #fff2d6;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.dice-tray-empty {
+  color: #e3cf9f;
+  text-align: center;
 }

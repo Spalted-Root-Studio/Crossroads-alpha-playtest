@@ -1759,40 +1759,20 @@ function syncPointerHeroPreview(): void {
 function renderDiceTray(state: GameState): string {
   const checks = state.log.filter((entry) => entry.type === 'check');
   const latest = checks.at(-1);
-  const summary = (entry: LogEntry): string => {
-    const data = entry.data ?? {};
-    const roll = typeof data.roll === 'number' ? data.roll : null;
-    const modifier = typeof data.modifier === 'number' ? data.modifier : null;
-    const total = typeof data.total === 'number' ? data.total : null;
-    const dc = typeof data.dc === 'number' ? data.dc : null;
-    const name = typeof data.checkName === 'string' ? data.checkName : 'Check';
-    const outcome =
-      roll === 1
-        ? 'Critical failure'
-        : roll === 20
-          ? 'Critical success'
-          : total !== null && dc !== null
-            ? total >= dc
-              ? 'Success'
-              : 'Failure'
-            : 'Outcome unavailable';
-    if (roll === null || modifier === null || total === null || dc === null) {
-      return `${name}: ${entry.text}`;
-    }
-    return `${name}: d20 ${roll} ${modifier >= 0 ? '+' : ''}${modifier} = ${total}; DC ${dc} · ${outcome}`;
-  };
-  const recent = checks.slice(-4).reverse();
   const result = latest
-    ? `<div class="dice-tray-result">
-        <div class="dice-tray-die" aria-hidden="true">${typeof latest.data?.roll === 'number' ? latest.data.roll : '—'}</div>
-        <div><strong>${escapeHtml(summary(latest))}</strong><p>${escapeHtml(latest.text)}</p></div>
-      </div>`
-    : '<p>No ability check yet.</p>';
-  return `<section class="card dice-tray" aria-labelledby="dice-tray-title">
-    <div role="status" aria-live="polite" aria-atomic="true">${result}</div>
-    ${recent.length ? `<div class="recent-rolls"><h4>Recent checks</h4><ol>${recent
-      .map((entry) => `<li>${escapeHtml(summary(entry))}</li>`)
-      .join('')}</ol></div>` : ''}
+  ? `<div class="dice-tray-result">
+      <div class="dice-tray-die" aria-hidden="true">
+        ${typeof latest.data?.roll === 'number' ? latest.data.roll : '—'}
+      </div>
+      <div class="dice-tray-outcome">
+        <strong>${escapeHtml(latest.text)}</strong>
+      </div>
+    </div>`
+  : '<p class="dice-tray-empty">No roll yet</p>';
+  return `<section class="card dice-tray" aria-label="Dice tray">
+    <div role="status" aria-live="polite" aria-atomic="true">
+      ${result}
+    </div>
   </section>`;
 }
 
