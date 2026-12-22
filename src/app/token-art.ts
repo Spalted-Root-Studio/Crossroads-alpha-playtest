@@ -121,30 +121,8 @@ export function stackCrestMarkup(name: string, x: number, y: number): string {
   const crestId = STACK_CREST_IDS[name];
   if (!crestId) return '';
 
-  const clipId = `stack-crest-clip-${crestId}-${x}-${y}`;
-
-  return `<svg
-    class="stack-crest"
-    x="${x - 20}"
-    y="${y - 20}"
-    width="40"
-    height="40"
-    viewBox="0 0 40 40"
-    aria-hidden="true"
-  >
-    <defs>
-      <clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">
-        <circle cx="20" cy="20" r="15" />
-      </clipPath>
-    </defs>
-
-    <rect
-      width="40"
-      height="40"
-      fill="url(#token-brass)"
-      clip-path="url(#${clipId})"
-    />
-  </svg>`;
+  const maskId = `stack-crest-${crestId}-${x}-${y}`;
+  return `<svg class="stack-crest" x="${x - 20}" y="${y - 20}" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><defs><mask id="${maskId}"><use href="${STACK_CRESTS_ART}#${crestId}" color="white" /></mask></defs><rect width="40" height="40" fill="url(#token-brass)" mask="url(#${maskId})" /></svg>`;
 }
 
 export interface TokenArt {
