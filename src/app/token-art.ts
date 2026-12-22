@@ -121,7 +121,7 @@ export function stackCrestMarkup(name: string, x: number, y: number): string {
   const crestId = STACK_CREST_IDS[name];
   if (!crestId) return '';
 
-  const maskId = `stack-crest-${crestId}-${x}-${y}`;
+  const clipId = `stack-crest-clip-${crestId}-${x}-${y}`;
 
   return `<svg
     class="stack-crest"
@@ -133,17 +133,16 @@ export function stackCrestMarkup(name: string, x: number, y: number): string {
     aria-hidden="true"
   >
     <defs>
-      <mask id="${maskId}" maskUnits="userSpaceOnUse"
-            x="0" y="0" width="40" height="40">
-        <circle cx="20" cy="20" r="15" fill="white" />
-      </mask>
+      <clipPath id="${clipId}" clipPathUnits="userSpaceOnUse">
+        <circle cx="20" cy="20" r="15" />
+      </clipPath>
     </defs>
 
     <rect
       width="40"
       height="40"
       fill="url(#token-brass)"
-      mask="url(#${maskId})"
+      clip-path="url(#${clipId})"
     />
   </svg>`;
 }
