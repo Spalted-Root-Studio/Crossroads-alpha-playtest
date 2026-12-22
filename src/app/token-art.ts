@@ -70,6 +70,9 @@ const STACK_CREST_IDS: Readonly<Record<string, string>> = {
   Crown: 'crown',
   Dragon: 'dragon',
   Tree: 'tree',
+  "King's Reach": 'crown',
+  "Wyrmholt": 'dragon',
+  "Elderwood": 'tree',
 };
 
 function svgNumber(value: number): string {
