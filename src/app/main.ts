@@ -1789,7 +1789,7 @@ function renderDiceTray(state: GameState): string {
       </div>`
     : '<p>No ability check yet.</p>';
   return `<section class="card dice-tray" aria-labelledby="dice-tray-title">
-    <h3 id="dice-tray-title">Latest d20 check</h3><div role="status" aria-live="polite" aria-atomic="true">${result}</div>
+    <div role="status" aria-live="polite" aria-atomic="true">${result}</div>
     ${recent.length ? `<div class="recent-rolls"><h4>Recent checks</h4><ol>${recent
       .map((entry) => `<li>${escapeHtml(summary(entry))}</li>`)
       .join('')}</ol></div>` : ''}
