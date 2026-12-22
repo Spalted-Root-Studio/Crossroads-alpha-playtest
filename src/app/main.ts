@@ -168,7 +168,7 @@ const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   reducedMotion: false,
   showStacksAndBarriers: false,
   botSpeedMs: 120,
-  dicePresentation: 'auto',
+  dicePresentation: 'static3d',
   d20Finish: 'brass',
 };
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
