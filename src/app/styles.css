@@ -3120,23 +3120,11 @@ summary:focus-visible,
 
 /* Recessed felt interior */
 .dice-tray > [role="status"] {
-  padding: 0.8rem;
-
-  border: 2px solid #24170f;
-  border-radius: 0.55rem;
-
-  background:
-    radial-gradient(
-      ellipse at 50% 45%,
-      #315c47 0%,
-      #234331 65%,
-      #172b20 100%
-    );
-
-  box-shadow:
-    inset 0 5px 10px rgba(0, 0, 0, 0.65),
-    inset 0 0 14px rgba(0, 0, 0, 0.4),
-    0 1px 0 rgba(255, 230, 170, 0.25);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 /* Dice result arrangement */
