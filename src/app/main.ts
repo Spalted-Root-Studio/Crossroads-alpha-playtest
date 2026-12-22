@@ -1767,7 +1767,11 @@ function renderDiceTray(state: GameState): string {
         ${typeof latest.data?.roll === 'number' ? latest.data.roll : '—'}
       </div>
       <div class="dice-tray-outcome">
-        <strong>${escapeHtml(latest.text)}</strong>
+        <strong>${escapeHtml(
+          latest.type === 'barrierRoll'
+            ? latest.text
+            : latest.text
+        )}</strong>
       </div>
     </div>`
   : '<p class="dice-tray-empty">No roll yet</p>';
