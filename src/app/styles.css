@@ -3225,3 +3225,11 @@ summary:focus-visible,
     padding: 0;
   }
 }
+
+/* Empty dice tray message */
+.dice-tray p.dice-tray-empty {
+  color: #f1dfb5;
+  font-size: 0.85rem;
+  font-style: italic;
+  text-align: center;
+}
