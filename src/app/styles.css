@@ -2540,7 +2540,7 @@ summary:focus-visible,
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column:not(:has(> .pieces-card)) {
     align-content: stretch;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(8rem, auto);
   }
 
   .app-shell:has(#game-root):not(:has(#learning-panel)) .inspector-column:not(:has(> .pieces-card)) > .character-info-card,
@@ -3125,7 +3125,7 @@ summary:focus-visible,
 }
 
 /* Recessed felt interior */
-.dice-tray > [role="status"] {
+.dice-tray-content {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3143,9 +3143,47 @@ summary:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1rem;
+  gap: 0.65rem;
   width: 100%;
   margin: 0;
+}
+
+.dice-visual {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+}
+
+.dice-visual-simple {
+  width: 3.4rem;
+  height: 3.4rem;
+}
+
+.dice-visual-3d {
+  width: 6.5rem;
+  height: 6.5rem;
+  grid-template: 1fr / 1fr;
+}
+
+.dice-visual-3d > * {
+  grid-area: 1 / 1;
+}
+
+.dice-visual-3d[data-renderer-ready="true"] .dice-tray-die {
+  visibility: hidden;
+}
+
+.dice-3d-stage {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dice-3d-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 /* Ivory dice result */
@@ -3205,6 +3243,7 @@ summary:focus-visible,
 .dice-tray-outcome {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .dice-tray-outcome strong {
@@ -3217,6 +3256,13 @@ summary:focus-visible,
 .dice-tray-empty {
   color: #e3cf9f;
   text-align: center;
+}
+
+.setting-hint {
+  margin: 0.15rem 0 0.65rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
 }
 
 @media (min-width: 1200px) {

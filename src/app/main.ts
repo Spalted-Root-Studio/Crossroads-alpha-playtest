@@ -72,6 +72,19 @@ import {
   undoSession,
   type GameSession,
 } from './session';
+import {
+  isDicePresentationPreference,
+  isD20Finish,
+  diceEventIdentity,
+  latestDiceResult,
+  needsDice3dRenderer,
+  resolveDicePresentation,
+  type DicePresentation,
+  type DicePresentationPreference,
+  type DiceResult,
+  type D20Finish,
+} from './dice-presentation';
+import type { DiceTrayRenderer } from './dice3d';
 import './styles.css';
 import './hero-reference.css';
 
@@ -108,6 +121,8 @@ interface DisplayPreferences {
   reducedMotion: boolean;
   showStacksAndBarriers: boolean;
   botSpeedMs: BotSpeedMs;
+  dicePresentation: DicePresentationPreference;
+  d20Finish: D20Finish;
 }
 type BalanceProfileRunPhase = 'idle' | 'running' | 'cancelling' | 'cancelled' | 'complete' | 'error';
 interface CompletedBalanceProfile {
@@ -153,6 +168,8 @@ const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   reducedMotion: false,
   showStacksAndBarriers: false,
   botSpeedMs: 120,
+  dicePresentation: 'auto',
+  d20Finish: 'brass',
 };
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
   warrior: 'Wr',
@@ -174,6 +191,7 @@ const CHARACTER_ABBREVIATIONS: Record<string, string> = {
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('The application root is missing.');
+const reducedMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 const gameAnnouncement = document.createElement('div');
 gameAnnouncement.id = 'game-announcements';
 gameAnnouncement.className = 'm8-visually-hidden';
@@ -182,6 +200,14 @@ gameAnnouncement.setAttribute('aria-label', 'Game state and latest update');
 gameAnnouncement.setAttribute('aria-live', 'polite');
 gameAnnouncement.setAttribute('aria-atomic', 'true');
 document.body.append(gameAnnouncement);
+const diceAnnouncement = document.createElement('div');
+diceAnnouncement.id = 'dice-announcements';
+diceAnnouncement.className = 'm8-visually-hidden';
+diceAnnouncement.setAttribute('role', 'status');
+diceAnnouncement.setAttribute('aria-label', 'Latest dice result');
+diceAnnouncement.setAttribute('aria-live', 'polite');
+diceAnnouncement.setAttribute('aria-atomic', 'true');
+document.body.append(diceAnnouncement);
 
 let session: GameSession | null = null;
 let commandIds = new Map<number, Command>();
@@ -207,6 +233,15 @@ let botTimer: number | null = null;
 let activeLearningPanel: LearningPanelName | null = null;
 let lastAnnouncedGameState = '';
 let displayPreferences: DisplayPreferences = { ...DEFAULT_DISPLAY_PREFERENCES };
+let diceSessionIdentity = 0;
+let diceBranchIdentity = 0;
+let diceEventIdentities = new Map<number, string>();
+let diceAnimationRequest: string | null = null;
+let diceHistoryNavigation = false;
+let lastAnnouncedDiceEventId: string | null = null;
+let diceRenderer: DiceTrayRenderer | null = null;
+let diceRendererLoading: Promise<void> | null = null;
+let diceRendererUnavailable = false;
 let profileWorker: Worker | null = null;
 let balanceProfileRun: BalanceProfileRunState = {
   suite: 'balance',
@@ -258,10 +293,28 @@ function loadDisplayPreferences(): DisplayPreferences {
     ? value.showStacksAndBarriers
     : DEFAULT_DISPLAY_PREFERENCES.showStacksAndBarriers;
   const botSpeedMs = 'botSpeedMs' in value ? value.botSpeedMs : DEFAULT_DISPLAY_PREFERENCES.botSpeedMs;
-  if (typeof showStacksAndBarriers !== 'boolean' || !isBotSpeed(botSpeedMs)) {
+  const dicePresentation = 'dicePresentation' in value
+    ? value.dicePresentation
+    : DEFAULT_DISPLAY_PREFERENCES.dicePresentation;
+  const d20Finish = 'd20Finish' in value
+    ? value.d20Finish
+    : DEFAULT_DISPLAY_PREFERENCES.d20Finish;
+  if (
+    typeof showStacksAndBarriers !== 'boolean' ||
+    !isBotSpeed(botSpeedMs) ||
+    !isDicePresentationPreference(dicePresentation) ||
+    !isD20Finish(d20Finish)
+  ) {
     throw new Error('Saved display preferences have an unsupported format.');
   }
-  return { textSize: value.textSize, reducedMotion: value.reducedMotion, showStacksAndBarriers, botSpeedMs };
+  return {
+    textSize: value.textSize,
+    reducedMotion: value.reducedMotion,
+    showStacksAndBarriers,
+    botSpeedMs,
+    dicePresentation,
+    d20Finish,
+  };
 }
 
 function applyDisplayPreferences(): void {
@@ -282,6 +335,145 @@ function updateDisplayPreferences(next: DisplayPreferences, focus: string): void
   feedback = null;
   applyDisplayPreferences();
   render({ focus });
+}
+
+function currentDiceResult(): DiceResult | null {
+  if (!session) return null;
+  const result = latestDiceResult(session.state.log, diceSessionIdentity);
+  if (!result) return null;
+  return { ...result, eventId: diceEventIdentities.get(result.eventIndex) ?? result.eventId };
+}
+
+function currentDicePresentation(): DicePresentation {
+  const seats = session?.config.seats ??
+    session?.config.players.map(() => ({ controller: 'human' as const })) ??
+    [];
+  const replayNavigation =
+    diceHistoryNavigation || activeLearningPanel === 'replay' || activeLearningPanel === 'history';
+  return resolveDicePresentation(
+    displayPreferences.dicePresentation,
+    seats,
+    displayPreferences.reducedMotion || reducedMotionPreference.matches,
+    replayNavigation,
+  );
+}
+
+function disposeDiceRenderer(): void {
+  diceRenderer?.dispose();
+  diceRenderer = null;
+}
+
+function failDiceRenderer(): void {
+  disposeDiceRenderer();
+  diceRendererUnavailable = true;
+  diceAnimationRequest = null;
+  for (const visual of app!.querySelectorAll<HTMLElement>('.dice-visual-3d')) {
+    delete visual.dataset.rendererReady;
+  }
+}
+
+function syncDiceRenderer(): void {
+  const presentation = currentDicePresentation();
+  const result = currentDiceResult();
+  const stage = app!.querySelector<HTMLElement>('[data-dice3d-stage]');
+  if (!needsDice3dRenderer(presentation) || !result?.roll || !stage) {
+    diceAnimationRequest = null;
+    disposeDiceRenderer();
+    return;
+  }
+
+  const showResult = (renderer: DiceTrayRenderer): void => {
+    const currentStage = app!.querySelector<HTMLElement>('[data-dice3d-stage]');
+    const currentResult = currentDiceResult();
+    const currentPresentation = currentDicePresentation();
+    if (!currentStage || !currentResult?.roll || !needsDice3dRenderer(currentPresentation)) {
+      disposeDiceRenderer();
+      return;
+    }
+    const animate =
+      currentPresentation === 'animated3d' &&
+      diceAnimationRequest === currentResult.eventId;
+    const settleImmediately = currentPresentation !== 'animated3d';
+    if (currentPresentation !== 'animated3d' && diceAnimationRequest === currentResult.eventId) {
+      diceAnimationRequest = null;
+    }
+    try {
+      renderer.mount(currentStage);
+      renderer.setFinish(displayPreferences.d20Finish);
+      currentStage.parentElement?.setAttribute('data-renderer-ready', 'true');
+      renderer.showResult(currentResult.roll, currentResult.eventId, animate, settleImmediately);
+      if (animate && diceAnimationRequest === currentResult.eventId) diceAnimationRequest = null;
+    } catch {
+      failDiceRenderer();
+    }
+  };
+
+  if (diceRenderer) {
+    showResult(diceRenderer);
+    return;
+  }
+  if (diceRendererUnavailable || diceRendererLoading) return;
+
+  diceRendererLoading = import('./dice3d')
+    .then(({ DiceTrayRenderer: Renderer }) => {
+      diceRendererLoading = null;
+      const currentStage = app!.querySelector<HTMLElement>('[data-dice3d-stage]');
+      if (
+        !currentStage ||
+        !currentDiceResult()?.roll ||
+        !needsDice3dRenderer(currentDicePresentation())
+      ) {
+        return;
+      }
+      diceRenderer = new Renderer(displayPreferences.d20Finish);
+      showResult(diceRenderer);
+    })
+    .catch(() => {
+      diceRendererLoading = null;
+      failDiceRenderer();
+    });
+}
+
+function announceDiceResult(result: DiceResult | null): void {
+  const eventId = result?.eventId ?? null;
+  if (eventId === lastAnnouncedDiceEventId) return;
+  lastAnnouncedDiceEventId = eventId;
+  diceAnnouncement.textContent = result
+    ? `Dice result${result.roll === null ? '' : ` ${result.roll}`}. ${result.description}`
+    : '';
+}
+
+function prepareDiceCommand(): {
+  previousEventId: string | null;
+  previousLogLength: number;
+  branching: boolean;
+} {
+  const previousEventId = currentDiceResult()?.eventId ?? null;
+  const previousLogLength = session?.state.log.length ?? 0;
+  const branching = Boolean(session && session.cursor < session.commands.length);
+  return { previousEventId, previousLogLength, branching };
+}
+
+function noteNewDiceEvent(
+  previousEventId: string | null,
+  previousLogLength: number,
+  branching: boolean,
+): void {
+  if (branching) {
+    diceBranchIdentity++;
+    for (const eventIndex of diceEventIdentities.keys()) {
+      if (eventIndex >= previousLogLength) diceEventIdentities.delete(eventIndex);
+    }
+  }
+  const rawResult = session ? latestDiceResult(session.state.log, diceSessionIdentity) : null;
+  if (rawResult && rawResult.eventIndex >= previousLogLength && diceBranchIdentity > 0) {
+    diceEventIdentities.set(
+      rawResult.eventIndex,
+      diceEventIdentity(diceSessionIdentity, rawResult.eventIndex, diceBranchIdentity),
+    );
+  }
+  const result = currentDiceResult();
+  if (result && result.eventId !== previousEventId) diceAnimationRequest = result.eventId;
 }
 
 function coordinateLabel(position: Pos): string {
@@ -1757,25 +1949,32 @@ function syncPointerHeroPreview(): void {
 }
 
 function renderDiceTray(state: GameState): string {
-  const rolls = state.log.filter(
-    (entry) => entry.type === 'check' || entry.type === 'barrierRoll'
-  );
-
-  const latest = rolls.at(-1);
-
+  const rawResult = latestDiceResult(state.log, diceSessionIdentity);
+  const latest = rawResult
+    ? { ...rawResult, eventId: diceEventIdentities.get(rawResult.eventIndex) ?? rawResult.eventId }
+    : null;
+  const presentation = currentDicePresentation();
+  const rollText = latest?.roll ?? '—';
+  const use3d = Boolean(latest?.roll && needsDice3dRenderer(presentation));
+  const visual = latest
+    ? `<div class="dice-visual ${use3d ? 'dice-visual-3d' : 'dice-visual-simple'}" ${use3d ? 'data-dice-visual' : ''}>
+        <div class="dice-tray-die" aria-hidden="true">${rollText}</div>
+        ${use3d
+          ? `<div class="dice-3d-stage" data-dice3d-stage data-event-id="${escapeHtml(latest.eventId)}" aria-hidden="true"></div>`
+          : ''}
+      </div>`
+    : '';
   const result = latest
     ? `<div class="dice-tray-result">
-        <div class="dice-tray-die" aria-hidden="true">
-          ${typeof latest.data?.roll === 'number' ? latest.data.roll : '—'}
-        </div>
+        ${visual}
         <div class="dice-tray-outcome">
-          <strong>${escapeHtml(latest.text)}</strong>
+          <strong>${escapeHtml(latest.description)}</strong>
         </div>
       </div>`
     : '<p class="dice-tray-empty">No roll yet</p>';
 
-  return `<section class="card dice-tray" aria-label="Dice tray">
-    <div role="status" aria-live="polite" aria-atomic="true">
+  return `<section class="card dice-tray" data-presentation="${presentation}" data-d20-finish="${displayPreferences.d20Finish}" aria-label="Dice tray">
+    <div class="dice-tray-content">
       ${result}
     </div>
   </section>`;
@@ -2316,6 +2515,25 @@ function renderSettingsContent(): string {
           <option value="large" ${displayPreferences.textSize === 'large' ? 'selected' : ''}>Large (125%)</option>
         </select>
       </label>
+      <label class="setting-field" for="settings-dice-presentation">
+        <span>Dice presentation</span>
+        <select id="settings-dice-presentation">
+          <option value="auto" ${displayPreferences.dicePresentation === 'auto' ? 'selected' : ''}>Automatic</option>
+          <option value="animated3d" ${displayPreferences.dicePresentation === 'animated3d' ? 'selected' : ''}>Animated 3D</option>
+          <option value="static3d" ${displayPreferences.dicePresentation === 'static3d' ? 'selected' : ''}>Static 3D</option>
+          <option value="simple" ${displayPreferences.dicePresentation === 'simple' ? 'selected' : ''}>Simple</option>
+        </select>
+      </label>
+      <label class="setting-field" for="settings-d20-finish">
+        <span>3D die material</span>
+        <select id="settings-d20-finish">
+          <option value="brass" ${displayPreferences.d20Finish === 'brass' ? 'selected' : ''}>Antique brass</option>
+          <option value="blueMarble" ${displayPreferences.d20Finish === 'blueMarble' ? 'selected' : ''}>Blue and white marble</option>
+          <option value="orangeResin" ${displayPreferences.d20Finish === 'orangeResin' ? 'selected' : ''}>Orange and red resin</option>
+        </select>
+      </label>
+      <p class="setting-hint">Automatic uses Simple for bot-only games and Animated 3D otherwise. Reduced Motion and replay browsing use Static 3D where applicable.</p>
+      <p class="setting-hint">The material applies to both 3D presentations; Simple keeps the existing numbered die.</p>
       <label class="setting-checkbox" for="settings-reduced-motion">
         <input id="settings-reduced-motion" type="checkbox" ${displayPreferences.reducedMotion ? 'checked' : ''} />
         <span>Reduce interface motion</span>
@@ -2498,7 +2716,14 @@ function runAutoBotStep(): void {
     return;
   }
   try {
+    const diceCommand = prepareDiceCommand();
     session = stepBot(session);
+    diceHistoryNavigation = false;
+    noteNewDiceEvent(
+      diceCommand.previousEventId,
+      diceCommand.previousLogLength,
+      diceCommand.branching,
+    );
     resetBoardSelection();
     feedback = null;
     scheduleBotStep();
@@ -2514,6 +2739,11 @@ function runAutoBotStep(): void {
 function loadSession(nextSession: GameSession): void {
   clearBotTimer();
   session = nextSession;
+  diceSessionIdentity++;
+  diceBranchIdentity = 0;
+  diceEventIdentities.clear();
+  diceAnimationRequest = null;
+  diceHistoryNavigation = true;
   autoplayBots = hasBotSeats(nextSession.config);
   scheduleBotStep();
 }
@@ -2617,6 +2847,8 @@ function render(options: { focus?: string } = {}): void {
       <span class="app-footer-copyright">&copy; 2026 Spalted Root Studio</span>
     </footer>
   </div>`;
+  announceDiceResult(currentDiceResult());
+  syncDiceRenderer();
   announceGameState();
   if (options.focus) {
     app!.querySelector<HTMLElement>(options.focus)?.focus();
@@ -2699,7 +2931,14 @@ function performCommand(command: Command): void {
     selected = { ...command, roll };
   }
   try {
+    const diceCommand = prepareDiceCommand();
     session = applyCommand(session, selected);
+    diceHistoryNavigation = false;
+    noteNewDiceEvent(
+      diceCommand.previousEventId,
+      diceCommand.previousLogLength,
+      diceCommand.branching,
+    );
     if (command.type === 'activate' || command.type === 'restore' || command.type === 'placeCharacter') {
       inspectedCharacterId = command.characterId;
     } else if (command.type === 'action' && typeof command.target.characterId === 'string') {
@@ -2802,6 +3041,11 @@ function startGame(form: HTMLFormElement): void {
   try {
     clearBotTimer();
     session = startSession(config);
+    diceSessionIdentity++;
+    diceBranchIdentity = 0;
+    diceEventIdentities.clear();
+    diceHistoryNavigation = false;
+    diceAnimationRequest = currentDiceResult()?.eventId ?? null;
     autoplayBots = hasBotSeats(config);
     selectedPlacementCharacterId = characters[0]?.id ?? '';
     inspectedCharacterId = null;
@@ -2823,6 +3067,8 @@ function executeUiAction(action: string): void {
         if (!session) return;
         clearBotTimer();
         session = undoSession(session);
+        diceHistoryNavigation = true;
+        diceAnimationRequest = null;
         resetBoardSelection();
         scheduleBotStep();
         setFeedback('status', 'Undid the last game command.');
@@ -2840,6 +3086,8 @@ function executeUiAction(action: string): void {
         if (!session) return;
         clearBotTimer();
         session = redoSession(session);
+        diceHistoryNavigation = true;
+        diceAnimationRequest = null;
         resetBoardSelection();
         scheduleBotStep();
         setFeedback('status', 'Redid the next game command.');
@@ -2900,6 +3148,11 @@ function executeUiAction(action: string): void {
         clearBotTimer();
         autoplayBots = false;
         session = null;
+        diceSessionIdentity++;
+        diceBranchIdentity = 0;
+        diceEventIdentities.clear();
+        diceAnimationRequest = null;
+        diceHistoryNavigation = false;
         activeLearningPanel = null;
         selectedPlacementCharacterId = '';
         inspectedCharacterId = null;
@@ -2923,6 +3176,8 @@ function seekReplayCursor(cursor: number, focus: string): void {
     clearBotTimer();
     autoplayBots = false;
     session = seekSession(session, cursor);
+    diceHistoryNavigation = true;
+    diceAnimationRequest = null;
     resetBoardSelection();
     render({ focus });
   } catch (error) {
@@ -2971,6 +3226,8 @@ function undoBoardActivation(characterId: string): boolean {
   if (lastCommand?.type !== 'activate' || lastCommand.characterId !== characterId) return false;
 
   session = undoSession(session);
+  diceHistoryNavigation = true;
+  diceAnimationRequest = null;
   feedback = null;
   resetBoardSelection();
   render({ focus: BOARD_FOCUS });
@@ -3024,6 +3281,32 @@ app.addEventListener('change', (event) => {
     updateDisplayPreferences(
       { ...displayPreferences, reducedMotion: (target as HTMLInputElement).checked },
       '#settings-reduced-motion',
+    );
+    return;
+  }
+  if (target.id === 'settings-d20-finish') {
+    const d20Finish = (target as HTMLSelectElement).value;
+    if (!isD20Finish(d20Finish)) {
+      setFeedback('error', 'Choose Antique brass, Blue and white marble, or Orange and red resin.');
+      render({ focus: '#feedback' });
+      return;
+    }
+    updateDisplayPreferences(
+      { ...displayPreferences, d20Finish },
+      '#settings-d20-finish',
+    );
+    return;
+  }
+  if (target.id === 'settings-dice-presentation') {
+    const dicePresentation = (target as HTMLSelectElement).value;
+    if (!isDicePresentationPreference(dicePresentation)) {
+      setFeedback('error', 'Choose Automatic, Animated 3D, Static 3D or Simple dice presentation.');
+      render({ focus: '#feedback' });
+      return;
+    }
+    updateDisplayPreferences(
+      { ...displayPreferences, dicePresentation },
+      '#settings-dice-presentation',
     );
     return;
   }
@@ -3312,6 +3595,14 @@ app.addEventListener('keydown', (event) => {
   target.setAttribute('tabindex', '-1');
   next.setAttribute('tabindex', '0');
   next.focus();
+});
+
+reducedMotionPreference.addEventListener('change', () => {
+  if (reducedMotionPreference.matches) {
+    diceAnimationRequest = null;
+    diceRenderer?.cancelAnimation();
+  }
+  render();
 });
 
 try {
