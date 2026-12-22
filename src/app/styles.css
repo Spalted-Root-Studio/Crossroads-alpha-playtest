@@ -3077,20 +3077,24 @@ summary:focus-visible,
    CROSSROADS - RECESSED DICE TRAY
    ========================================== */
 
-/* Recessed green felt dice tray */
+/* Recessed green felt dice tray with timber/brass edging */
 
 .dice-tray {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
+
   min-height: 8rem;
-  padding: 1rem;
-  border: 2px solid #172b20;
+  padding: 0;
+
+  /* Dark brown outer border */
+  border: 4px solid #43270e;
   border-radius: 0.65rem;
 
   color: #fff2d6;
 
+  /* Recessed green felt */
   background:
     radial-gradient(
       ellipse at 50% 40%,
@@ -3099,10 +3103,12 @@ summary:focus-visible,
       #172b20 100%
     );
 
+  /* Brass inner edge and recessed shadows */
   box-shadow:
+    inset 0 0 0 2px #b38331,
     inset 0 6px 12px rgba(0, 0, 0, 0.65),
     inset 0 0 18px rgba(0, 0, 0, 0.35),
-    0 1px 0 rgba(255, 230, 170, 0.2);
+    0 3px 6px rgba(0, 0, 0, 0.3);
 }
 
 /* Heading engraved into the wooden frame */
@@ -3211,4 +3217,11 @@ summary:focus-visible,
 .dice-tray-empty {
   color: #e3cf9f;
   text-align: center;
+}
+
+@media (min-width: 1200px) {
+  .app-shell:has(#game-root):not(:has(#learning-panel))
+  .inspector-column > .dice-tray {
+    padding: 0;
+  }
 }
