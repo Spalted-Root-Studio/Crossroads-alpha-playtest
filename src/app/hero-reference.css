@@ -203,7 +203,21 @@
 }
 
 .status-eliminated .hero-status-label {
-  border-style: double;
+  border: 2px solid var(--status-eliminated-ink);
+  color: var(--status-eliminated-ink);
+  background: var(--status-eliminated-surface);
+}
+
+.status-eliminated .hero-roster-select {
+  border-color: var(--status-eliminated-ink);
+}
+
+.status-eliminated .hero-roster-select:not([aria-pressed='true']) {
+  background: var(--status-eliminated-surface);
+}
+
+.status-eliminated .hero-roster-token .hero-token-badge {
+  filter: grayscale(1) opacity(0.68);
 }
 
 .hero-notebook-card {
