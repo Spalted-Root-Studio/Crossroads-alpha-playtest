@@ -5,6 +5,7 @@ import {
   ENGINE_VERSION,
   PLAYTEST_RULESET,
   RULEBOOK,
+  STARTER_CHARACTERS,
   applyBotDecision,
   createGame,
   decisionPlayerIndex,
@@ -39,6 +40,8 @@ import {
 
 export interface SimulationOptions {
   games: number;
+  /** Number of games at the end of the batch that use the fixed Starter map. */
+  starterGames?: number;
   players: number;
   seedStart: number;
   strategies: BotStrategy[];
@@ -151,7 +154,7 @@ export interface GameActionCountSummary {
 
 export interface SimulationBatchReport {
   format: 'crossroads-offline-simulation';
-  schemaVersion: 6;
+  schemaVersion: 7;
   engineVersion: string;
   rulebookCommit: string;
   playtestRuleset: typeof PLAYTEST_RULESET;
@@ -205,6 +208,9 @@ function assertIntegerRange(value: number, minimum: number, maximum: number, lab
 
 export function validateSimulationOptions(options: SimulationOptions): SimulationOptions {
   assertIntegerRange(options.games, 1, 100_000, 'Games');
+  if (options.starterGames !== undefined) {
+    assertIntegerRange(options.starterGames, 0, options.games, 'Starter games');
+  }
   assertIntegerRange(options.players, 2, 6, 'Players');
   if (!Number.isSafeInteger(options.seedStart) || !Number.isSafeInteger(options.seedStart + options.games - 1)) {
     throw new Error('Seed start and final seed must be safe integers.');
@@ -247,10 +253,22 @@ export function validateSimulationOptions(options: SimulationOptions): Simulatio
   };
 }
 
-function createConfig(options: SimulationOptions, seed: number): GameConfig {
+function createConfig(options: SimulationOptions, seed: number, gameNumber: number): GameConfig {
   const characters = options.characterPool === 'coreOnly' ? [...CORE_CHARACTERS] : [...ALL_CHARACTERS];
   const players = Array.from({ length: options.players }, (_, index) => `Player ${index + 1}`);
   const seats = options.strategies.map((strategy) => ({ controller: 'bot' as const, strategy }));
+  const starterGames = options.starterGames ?? 0;
+  if (gameNumber > options.games - starterGames) {
+    return {
+      players,
+      seats,
+      map: 'starter',
+      characters: [...STARTER_CHARACTERS],
+      stackSize: options.stackSize,
+      seed,
+      ...(options.barrierCount === undefined ? {} : { barrierCount: options.barrierCount }),
+    };
+  }
   if (options.warriorRoster !== undefined) {
     const warrior = characters.find((character) => character.id === 'warrior');
     if (!warrior) throw new Error(`The ${options.characterPool} pool does not include Warrior.`);
@@ -692,7 +710,7 @@ function buildBatchReport(options: SimulationOptions, games: GameReport[]): Simu
   };
   return {
     format: 'crossroads-offline-simulation',
-    schemaVersion: 6,
+    schemaVersion: 7,
     engineVersion: ENGINE_VERSION,
     rulebookCommit: RULEBOOK.commit,
     playtestRuleset: PLAYTEST_RULESET,
@@ -764,7 +782,7 @@ function runGames(
     const seed = options.seedStart + index;
     const gameNumber = index + 1;
     callbacks.onGameStart?.({ gameNumber, gamesTotal: options.games, seed });
-    const game = runGame(createConfig(options, seed), options, gameNumber, profileSink);
+    const game = runGame(createConfig(options, seed, gameNumber), options, gameNumber, profileSink);
     games?.push(game);
     callbacks.onGameComplete?.(game);
   }
@@ -799,7 +817,7 @@ export async function runSimulationBatchAsync(
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (hooks.shouldCancel()) return null;
     const seed = options.seedStart + index;
-    games.push(runGame(createConfig(options, seed), options, index + 1));
+    games.push(runGame(createConfig(options, seed, index + 1), options, index + 1));
     hooks.onProgress({ gamesCompleted: index + 1, gamesTotal: options.games });
   }
   return buildBatchReport(options, games);
@@ -881,6 +899,7 @@ export function formatTerminalSummary(report: SimulationBatchReport): string {
     'Crossroads offline simulation',
     `Games: ${summary.gameSamples}; completed: ${summary.completedGames}; unfinished/capped: ${summary.unfinishedGames}`,
     `Contestants: ${config.players}; seeds: ${report.seedRange.from}–${report.seedRange.to}; strategies: ${config.strategies.map(strategyLabel).join(' vs ')}`,
+    `Maps: ${config.games - (config.starterGames ?? 0)} standard 9×9, ${config.starterGames ?? 0} Starter 7×7`,
     `Roster: ${config.characterPool}, ${config.characterCount} selected${warriorRosterDescription ? `, ${warriorRosterDescription}` : ''}; stack size: ${config.stackSize}; barriers: ${barrierDescription}`,
     `Limits per game: ${config.commandLimit} commands, ${config.turnLimit} turns; engine ${report.engineVersion}; ruleset ${report.playtestRuleset.id}@${report.playtestRuleset.version}; amendments ${report.playtestRuleset.amendments.map(({ id }) => id).join(', ')}; rulebook ${report.rulebookCommit}`,
     `End reasons: ${reasonCounts || 'none'}`,

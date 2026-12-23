@@ -5,6 +5,7 @@ import {
   PLAYTEST_RULESET,
   seatForPlayer,
   type BotStrategy,
+  type BoardMap,
   type Card,
   type EndReason,
   type GameState,
@@ -150,6 +151,7 @@ export interface StrategicMonteCarloReportDiagnostics {
 export interface GameReport {
   gameNumber: number;
   seed: number;
+  map: BoardMap;
   engineVersion: string;
   rulebookCommit: string;
   playtestRuleset: typeof PLAYTEST_RULESET;
@@ -822,6 +824,7 @@ export function buildGameReport(state: GameState, options: GameReportOptions): G
   return {
     gameNumber: options.gameNumber,
     seed: state.config.seed,
+    map: state.config.map ?? 'standard',
     engineVersion: state.engineVersion,
     rulebookCommit: state.rulebook.commit,
     playtestRuleset: state.playtestRuleset,
