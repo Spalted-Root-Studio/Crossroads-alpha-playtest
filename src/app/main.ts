@@ -207,6 +207,7 @@ const CHARACTER_ABBREVIATIONS: Record<string, string> = {
   shapeshifter: 'Sh',
   monk: 'Mo',
 };
+const KNOWN_CHARACTER_IDS = new Set(ALL_CHARACTERS.map(({ id }) => id));
 
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('The application root is missing.');
@@ -1856,12 +1857,48 @@ function renderCharacterStatus(state: GameState): string {
   </section>`;
 }
 
+function referenceCharacterIds(state: GameState): string[] {
+  const configuredCharacters: unknown = state.config?.characters;
+  if (!Array.isArray(configuredCharacters)) return [];
+  const configuredIds = configuredCharacters.flatMap((character: unknown) => {
+    if (
+      typeof character !== 'object' ||
+      character === null ||
+      !('id' in character) ||
+      typeof character.id !== 'string' ||
+      !KNOWN_CHARACTER_IDS.has(character.id) ||
+      !('name' in character) ||
+      typeof character.name !== 'string'
+    ) {
+      return [];
+    }
+    return [character.id];
+  });
+
+  const rosterOrder: unknown = state.characterOrder;
+  if (!Array.isArray(rosterOrder)) return [];
+  const orderedIds = rosterOrder.filter(
+    (id: unknown): id is string => typeof id === 'string' && configuredIds.includes(id),
+  );
+  if (orderedIds.length > 0) return orderedIds;
+  return rosterOrder.length === 0 ? configuredIds : [];
+}
+
+function isReferenceCharacterAvailable(state: GameState, id: string | null): id is string {
+  return id !== null && referenceCharacterIds(state).includes(id);
+}
+
+function firstReferenceCharacterId(state: GameState): string | null {
+  return referenceCharacterIds(state)[0] ?? null;
+}
+
 function activeReferenceCharacterId(state: GameState): string | null {
-  const isConfigured = (id: string | null): id is string =>
-    id !== null && state.config.characters.some((character) => character.id === id);
+  const availableIds = referenceCharacterIds(state);
   return (
-    [pointerPreviewCharacterId, focusPreviewCharacterId, inspectedCharacterId].find(isConfigured) ??
-    state.config.characters[0]?.id ??
+    [pointerPreviewCharacterId, focusPreviewCharacterId, inspectedCharacterId].find(
+      (id): id is string => id !== null && availableIds.includes(id),
+    ) ??
+    availableIds[0] ??
     null
   );
 }
@@ -1869,7 +1906,7 @@ function activeReferenceCharacterId(state: GameState): string | null {
 function heroIdFromTarget(target: EventTarget | null): string | null {
   if (!(target instanceof Element)) return null;
   const heroId = target.closest('[data-inspect-character]')?.getAttribute('data-inspect-character');
-  return heroId && session?.state.config.characters.some((character) => character.id === heroId) ? heroId : null;
+  return heroId && session && isReferenceCharacterAvailable(session.state, heroId) ? heroId : null;
 }
 
 function heroIdUnderPointer(x: number, y: number): string | null {
@@ -1899,29 +1936,28 @@ function setPointerHeroPreview(x: number, y: number): void {
 }
 
 function renderCharacterInfo(state: GameState, characterId: string | null = inspectedCharacterId): string {
-  const definition = state.config.characters.find((character) => character.id === characterId);
-  if (!definition) {
+  if (!isReferenceCharacterAvailable(state, characterId)) {
     return `<section class="card character-info-card" id="character-info" tabindex="-1" aria-live="polite">
       <h3>Hero notebook</h3><p>Select a Hero from the shared roster to view its reference card.</p>
     </section>`;
   }
-  const reference = heroReferenceForId(definition.id);
-  const character = state.characters[definition.id];
+  const reference = heroReferenceForId(characterId);
+  const character = state.characters?.[characterId];
   const position = character?.pos === null || character?.pos === undefined ? 'not on board' : coordinateLabel(character.pos);
   const status = character?.status ?? 'unknown';
-  const reservationDescription = restReservationDescription(state, definition.id);
+  const reservationDescription = restReservationDescription(state, characterId);
   const reserved = character?.status === 'ready' && reservationDescription !== null;
   const statusLabel = reserved ? 'RESERVED' : status.toUpperCase();
   const statusClass = character ? ` status-${character.status}${reserved ? ' is-reserved' : ''}` : '';
   const reservationAnnouncement = reservationDescription
     ? `<span class="m8-visually-hidden">${escapeHtml(reservationDescription)}</span>`
     : '';
-  const lastClaimant = state.lastClaimingCharacterId === definition.id;
-  return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}${statusClass}" id="character-info" data-reference-character="${escapeHtml(definition.id)}" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
+  const lastClaimant = state.lastClaimingCharacterId === characterId;
+  return `<section class="card character-info-card hero-notebook-card hero-tier-${reference.tier.toLowerCase()}${statusClass}" id="character-info" data-reference-character="${escapeHtml(characterId)}" aria-labelledby="character-info-title" aria-live="polite" aria-atomic="true">
     <div class="hero-notebook-heading">
       <div class="hero-portrait-frame">
         <img class="hero-portrait" src="${escapeHtml(reference.portraitUrl)}" alt="${escapeHtml(`${reference.name} pencil portrait`)}" />
-        ${renderHeroTokenBadge(reference.name, `reference-${definition.id}`, character?.status ?? 'ready')}
+        ${renderHeroTokenBadge(reference.name, `reference-${characterId}`, character?.status ?? 'ready')}
       </div>
 
       <div class="hero-notebook-identity">
@@ -2151,6 +2187,13 @@ function updateHeroReferencePreview(): void {
   const nextPanel = template.content.firstElementChild;
   if (!nextPanel) throw new Error('The Hero reference preview could not be rendered.');
   reconcileRenderNode(panel, nextPanel);
+}
+
+function syncFocusHeroPreview(): void {
+  const characterId = heroIdFromTarget(document.activeElement);
+  if (characterId === focusPreviewCharacterId) return;
+  focusPreviewCharacterId = characterId;
+  updateHeroReferencePreview();
 }
 
 function syncPointerHeroPreview(): void {
@@ -2425,8 +2468,8 @@ function boardInstruction(state: GameState, commands: Command[]): string {
 
 function renderGame(): string {
   const state = session!.state;
-  if (!inspectedCharacterId || !state.config.characters.some((character) => character.id === inspectedCharacterId)) {
-    inspectedCharacterId = state.config.characters[0]?.id ?? null;
+  if (!isReferenceCharacterAvailable(state, inspectedCharacterId)) {
+    inspectedCharacterId = firstReferenceCharacterId(state);
     if (inspectedCharacterId) announceSelectedHero(state, inspectedCharacterId);
   }
   commandsForRender = legalCommands(state);
@@ -3097,6 +3140,7 @@ function render(options: { focus?: string } = {}): void {
       target.focus();
     }
   }
+  syncFocusHeroPreview();
   syncPointerHeroPreview();
 }
 
@@ -3303,7 +3347,6 @@ function startGame(form: HTMLFormElement): void {
     diceAnimationRequest = currentDiceResult()?.eventId ?? null;
     autoplayBots = hasBotSeats(config);
     selectedPlacementCharacterId = characters[0]?.id ?? '';
-    inspectedCharacterId = null;
     resetBoardSelection();
     feedback = null;
     scheduleBotStep();
@@ -3360,7 +3403,6 @@ function executeUiAction(action: string): void {
         const loaded = deserializeReplay(saved);
         loadSession(loaded);
         selectedPlacementCharacterId = loaded.config.characters[0]?.id ?? '';
-        inspectedCharacterId = null;
         resetBoardSelection();
         setFeedback('status', 'Saved game loaded from reproducible history.');
         render({ focus: currentGameInteractionFocus() });
@@ -3411,7 +3453,6 @@ function executeUiAction(action: string): void {
         diceHistoryNavigation = false;
         activeLearningPanel = null;
         selectedPlacementCharacterId = '';
-        inspectedCharacterId = null;
         resetBoardSelection();
         feedback = null;
         render({ focus: '#setup-title' });
@@ -3497,7 +3538,6 @@ async function importReplayFile(input: HTMLInputElement): Promise<void> {
     const loaded = deserializeReplay(await file.text());
     loadSession(loaded);
     selectedPlacementCharacterId = loaded.config.characters[0]?.id ?? '';
-    inspectedCharacterId = null;
     resetBoardSelection();
     feedback = null;
     render({ focus: currentGameInteractionFocus() });
