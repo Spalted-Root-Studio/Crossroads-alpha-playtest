@@ -1,6 +1,7 @@
 import {
   apply,
   actionTargets,
+  boardSizeForMap,
   cardPoints,
   canMoveOrAct,
   decisionPlayerIndex,
@@ -16,7 +17,6 @@ import {
   restoreCandidates,
   rollD20,
   segKey,
-  SIZE,
   type BotStrategy,
   type Command,
   type GameState,
@@ -714,11 +714,11 @@ function playerRestoreOptions(
   }).length;
 }
 
-function geometricDistance(from: number, to: number): number {
-  const fromX = from % SIZE;
-  const fromY = Math.floor(from / SIZE);
-  const toX = to % SIZE;
-  const toY = Math.floor(to / SIZE);
+function geometricDistance(from: number, to: number, size: number): number {
+  const fromX = from % size;
+  const fromY = Math.floor(from / size);
+  const toX = to % size;
+  const toY = Math.floor(to / size);
   return Math.max(Math.abs(fromX - toX), Math.abs(fromY - toY));
 }
 
@@ -755,7 +755,7 @@ function playerPositionPotential(
     for (const stack of state.stacks) {
       const top = stack.cards.at(-1);
       if (!top) continue;
-      const distance = geometricDistance(hero.pos, stack.pos);
+      const distance = geometricDistance(hero.pos, stack.pos, boardSizeForMap(state.config.map));
       const points = cardPoints(top);
       const routeValue = points / (1 + distance * 0.7);
       const clearAdjacentRoute =
@@ -848,7 +848,7 @@ function treasureOpportunityAt(state: GameState, position: number): number {
   for (const stack of state.stacks) {
     const top = stack.cards.at(-1);
     if (!top) continue;
-    const distance = geometricDistance(position, stack.pos);
+    const distance = geometricDistance(position, stack.pos, boardSizeForMap(state.config.map));
     const points = cardPoints(top);
     const clearAdjacentRoute =
       distance === 1 &&

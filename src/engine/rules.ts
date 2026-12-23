@@ -1,7 +1,19 @@
 // Shared rule helpers. Functions taking `draft` mutate it; others are pure queries.
 import { clone } from './clone';
 import { getAction } from './actions';
-import { DIRECTIONS, inBounds, isAdjacent, neighbors, pos, reachable, segKey, xy, type Pos, type SegmentKey } from './board';
+import {
+  boardSizeForMap,
+  DIRECTIONS,
+  inBounds,
+  isAdjacent,
+  neighbors,
+  pos,
+  reachable,
+  segKey,
+  xy,
+  type Pos,
+  type SegmentKey,
+} from './board';
 import { cardLabel, cardPoints } from './cards';
 import type { ActionTarget, CharacterState, EndReason, GameResult, GameState, PassiveId, Snapshot } from './types';
 import { decisionPlayerIndex, matchStandings } from './players';
@@ -44,12 +56,17 @@ export function isPositionBlocked(state: GameState, position: Pos): boolean {
 
 function ordinaryMovementDestinationsFrom(state: GameState, from: Pos): Pos[] {
   if (isPositionBlocked(state, from)) return [];
+  const size = boardSizeForMap(state.config.map);
   const out: Pos[] = [];
   for (const [dx, dy] of DIRECTIONS) {
-    const [x, y] = xy(from);
-    if (!inBounds(x + dx, y + dy)) continue;
-    const next = pos(x + dx, y + dy);
-    if (isSegmentBlocked(state, segKey(from, next)) || isOccupied(state, next) || isPositionBlocked(state, next)) continue;
+    const [x, y] = xy(from, size);
+    if (!inBounds(x + dx, y + dy, size)) continue;
+    const next = pos(x + dx, y + dy, size);
+    if (
+      isSegmentBlocked(state, segKey(from, next, size)) ||
+      isOccupied(state, next) ||
+      isPositionBlocked(state, next)
+    ) continue;
     out.push(next);
   }
   return out;
@@ -67,14 +84,19 @@ export function movementDestinationsFrom(
   if (!allowStride || !hasPassive(state, characterId, 'stride') || !enhancedAvailable) {
     return ordinaryMovementDestinationsFrom(state, from);
   }
+  const size = boardSizeForMap(state.config.map);
   const out: Pos[] = [];
   for (const [dx, dy] of DIRECTIONS) {
     let current = from;
     for (let distance = 1; distance <= 3; distance++) {
-      const [x, y] = xy(current);
-      if (!inBounds(x + dx, y + dy)) break;
-      const next = pos(x + dx, y + dy);
-      if (isSegmentBlocked(state, segKey(current, next)) || isOccupied(state, next) || isPositionBlocked(state, next)) break;
+      const [x, y] = xy(current, size);
+      if (!inBounds(x + dx, y + dy, size)) break;
+      const next = pos(x + dx, y + dy, size);
+      if (
+        isSegmentBlocked(state, segKey(current, next, size)) ||
+        isOccupied(state, next) ||
+        isPositionBlocked(state, next)
+      ) break;
       out.push(next);
       current = next;
     }
@@ -85,15 +107,16 @@ export function movementDestinationsFrom(
 /** Possible endpoints for Monk Vault Dash: two connected segments, with up to one obstruction ignored. */
 export function vaultDestinationsFrom(state: GameState, characterId: string, from: Pos): Pos[] {
   if (isPositionBlocked(state, from) || restrainedByPaladin(state, characterId)) return [];
+  const size = boardSizeForMap(state.config.map);
   const destinations = new Set<Pos>();
-  for (const first of neighbors(from)) {
+  for (const first of neighbors(from, size)) {
     if (isPositionBlocked(state, first)) continue;
     const firstObstructions =
-      Number(isSegmentBlocked(state, segKey(from, first))) + Number(isOccupied(state, first));
+      Number(isSegmentBlocked(state, segKey(from, first, size))) + Number(isOccupied(state, first));
     if (firstObstructions > 1) continue;
-    for (const second of neighbors(first)) {
+    for (const second of neighbors(first, size)) {
       if (second === from || isOccupied(state, second) || isPositionBlocked(state, second)) continue;
-      const obstructions = firstObstructions + Number(isSegmentBlocked(state, segKey(first, second)));
+      const obstructions = firstObstructions + Number(isSegmentBlocked(state, segKey(first, second, size)));
       if (obstructions <= 1) destinations.add(second);
     }
   }
@@ -155,12 +178,13 @@ export function stackWithinMoves(state: GameState, characterId: string, stackPos
   }
   const queue: Array<{ pos: Pos; distance: number }> = [{ pos: start, distance: 0 }];
   const seen = new Set<Pos>([start]);
+  const size = boardSizeForMap(state.config.map);
   while (queue.length > 0) {
     const current = queue.shift()!;
     if (current.pos === stackPos) return true;
     if (current.distance === maxMoves) continue;
-    for (const next of neighbors(current.pos)) {
-      if (seen.has(next) || isSegmentBlocked(state, segKey(current.pos, next))) continue;
+    for (const next of neighbors(current.pos, size)) {
+      if (seen.has(next) || isSegmentBlocked(state, segKey(current.pos, next, size))) continue;
       if (isPositionBlocked(state, next)) continue;
       if (isOccupied(state, next) && next !== stackPos) continue;
       seen.add(next);
@@ -269,21 +293,23 @@ export function finishMovement(
 export function sanctuaryProtects(state: GameState, clericId: string, attackerId: string): boolean {
   const cleric = state.characters[clericId];
   if (!cleric || cleric.pos === null || !hasPassive(state, clericId, 'sanctuary')) return false;
+  const size = boardSizeForMap(state.config.map);
   return inPlay(state).some(
-    (c) => c.id !== clericId && c.id !== attackerId && c.pos !== null && isAdjacent(cleric.pos!, c.pos),
+    (c) => c.id !== clericId && c.id !== attackerId && c.pos !== null && isAdjacent(cleric.pos!, c.pos, size),
   );
 }
 
 export function restrainedByPaladin(state: GameState, characterId: string): boolean {
   const character = state.characters[characterId];
   if (!character || character.pos === null) return false;
+  const size = boardSizeForMap(state.config.map);
   return inPlay(state).some(
     (paladin) =>
       paladin.id !== characterId &&
       paladin.status === 'ready' &&
       paladin.pos !== null &&
       hasPassive(state, paladin.id, 'restrain') &&
-      isAdjacent(character.pos!, paladin.pos),
+      isAdjacent(character.pos!, paladin.pos, size),
   );
 }
 
@@ -340,12 +366,13 @@ export function returnCharacter(
  * least one placed character; only barriers block, characters do not.
  */
 export function setupRoutesOk(state: GameState, extraBarrier?: SegmentKey): boolean {
+  const size = boardSizeForMap(state.config.map);
   const blocked = new Set(state.barriers.map((b) => b.seg));
   if (extraBarrier) blocked.add(extraBarrier);
   const starts = inPlay(state).flatMap((c) => (c.pos === null ? [] : [c.pos]));
   // Routes are undirected, so search from each stack rather than from each character.
   return state.stacks.every((s) => {
-    const reach = reachable(s.pos, (a, b) => !blocked.has(segKey(a, b)));
+    const reach = reachable(s.pos, (a, b) => !blocked.has(segKey(a, b, size)), size);
     return starts.some((p) => reach.has(p));
   });
 }

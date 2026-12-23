@@ -201,6 +201,7 @@ function isPlayerSeat(value: unknown): value is PlayerSeat {
 
 function isGameConfig(value: unknown): value is GameConfig {
   if (!isRecord(value)) return false;
+  if (value.map !== undefined && value.map !== 'standard' && value.map !== 'starter') return false;
   if (!Array.isArray(value.players) || !value.players.every((player) => typeof player === 'string')) return false;
   if (value.matchMode !== undefined && value.matchMode !== 'freeForAll' && value.matchMode !== 'teams') return false;
   if (value.matchMode === 'teams' && value.players.length !== 4 && value.players.length !== 6) return false;
@@ -228,7 +229,8 @@ function isGameConfig(value: unknown): value is GameConfig {
   ) {
     return false;
   }
-  if (value.stackPositions !== undefined && (!Array.isArray(value.stackPositions) || value.stackPositions.length !== 3)) {
+  const expectedStackCount = value.map === 'starter' ? 1 : 3;
+  if (value.stackPositions !== undefined && (!Array.isArray(value.stackPositions) || value.stackPositions.length !== expectedStackCount)) {
     return false;
   }
   return true;

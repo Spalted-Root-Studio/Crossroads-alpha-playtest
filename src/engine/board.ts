@@ -1,35 +1,52 @@
 // Rulebook §Components: 9×9 intersections joined by orthogonal and diagonal segments.
 
 export const SIZE = 9;
+export const STARTER_SIZE = 7;
 export type Pos = number;
 /** Canonical segment id `"a-b"` with a < b. */
 export type SegmentKey = string;
+export type BoardMap = 'standard' | 'starter';
 
-export const pos = (x: number, y: number): Pos => y * SIZE + x;
-export const xy = (p: Pos): [number, number] => [p % SIZE, Math.floor(p / SIZE)];
-export const inBounds = (x: number, y: number) => x >= 0 && y >= 0 && x < SIZE && y < SIZE;
+export function boardSizeForMap(map?: BoardMap): number {
+  return map === 'starter' ? STARTER_SIZE : SIZE;
+}
+
+export const pos = (x: number, y: number, size = SIZE): Pos => y * size + x;
+export const xy = (p: Pos, size = SIZE): [number, number] => [p % size, Math.floor(p / size)];
+export const inBounds = (x: number, y: number, size = SIZE) => x >= 0 && y >= 0 && x < size && y < size;
 
 export const DIRECTIONS: ReadonlyArray<readonly [number, number]> = [
   [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1],
 ];
 
-export const ALL_POSITIONS: readonly Pos[] = Array.from({ length: SIZE * SIZE }, (_, i) => i);
+const positionsBySize = new Map<number, readonly Pos[]>();
 
-export function neighbors(p: Pos): Pos[] {
-  const [x, y] = xy(p);
+export function positionsForSize(size = SIZE): readonly Pos[] {
+  let positions = positionsBySize.get(size);
+  if (!positions) {
+    positions = Array.from({ length: size * size }, (_, i) => i);
+    positionsBySize.set(size, positions);
+  }
+  return positions;
+}
+
+export const ALL_POSITIONS = positionsForSize(SIZE);
+
+export function neighbors(p: Pos, size = SIZE): Pos[] {
+  const [x, y] = xy(p, size);
   const out: Pos[] = [];
-  for (const [dx, dy] of DIRECTIONS) if (inBounds(x + dx, y + dy)) out.push(pos(x + dx, y + dy));
+  for (const [dx, dy] of DIRECTIONS) if (inBounds(x + dx, y + dy, size)) out.push(pos(x + dx, y + dy, size));
   return out;
 }
 
-export function isAdjacent(a: Pos, b: Pos): boolean {
-  const [ax, ay] = xy(a);
-  const [bx, by] = xy(b);
+export function isAdjacent(a: Pos, b: Pos, size = SIZE): boolean {
+  const [ax, ay] = xy(a, size);
+  const [bx, by] = xy(b, size);
   return a !== b && Math.abs(ax - bx) <= 1 && Math.abs(ay - by) <= 1;
 }
 
-export function segKey(a: Pos, b: Pos): SegmentKey {
-  if (!isAdjacent(a, b)) throw new Error(`No segment between ${a} and ${b}`);
+export function segKey(a: Pos, b: Pos, size = SIZE): SegmentKey {
+  if (!isAdjacent(a, b, size)) throw new Error(`No segment between ${a} and ${b}`);
   return a < b ? `${a}-${b}` : `${b}-${a}`;
 }
 
@@ -46,40 +63,66 @@ export function segmentsShareIntersection(a: SegmentKey, b: SegmentKey): boolean
   return a0 === b0 || a0 === b1 || a1 === b0 || a1 === b1;
 }
 
-export function isValidSegment(seg: string): boolean {
+export function isValidSegment(seg: string, size = SIZE): boolean {
   const m = /^(\d+)-(\d+)$/.exec(seg);
   if (!m) return false;
   const a = Number(m[1]);
   const b = Number(m[2]);
-  return a < b && b < SIZE * SIZE && isAdjacent(a, b);
+  return a < b && b < size * size && isAdjacent(a, b, size);
 }
 
-/** All 272 segments; crossing diagonals are distinct segments. */
-export const ALL_SEGMENTS: readonly SegmentKey[] = (() => {
+const segmentsBySize = new Map<number, readonly SegmentKey[]>();
+
+/** Every orthogonal and diagonal segment for a board size; crossing diagonals are distinct. */
+export function segmentsForSize(size = SIZE): readonly SegmentKey[] {
+  let segments = segmentsBySize.get(size);
+  if (segments) return segments;
   const out = new Set<SegmentKey>();
-  for (const p of ALL_POSITIONS) for (const n of neighbors(p)) out.add(segKey(p, n));
-  return [...out];
-})();
+  for (const p of positionsForSize(size)) {
+    for (const n of neighbors(p, size)) out.add(segKey(p, n, size));
+  }
+  segments = [...out];
+  segmentsBySize.set(size, segments);
+  return segments;
+}
+
+/** All 272 segments on the standard board. */
+export const ALL_SEGMENTS = segmentsForSize(SIZE);
 
 /** Rulebook §Setup: an adjacent segment touches the character's intersection. */
-export function incidentSegments(p: Pos): SegmentKey[] {
-  return neighbors(p).map((n) => segKey(p, n));
+export function incidentSegments(p: Pos, size = SIZE): SegmentKey[] {
+  return neighbors(p, size).map((n) => segKey(p, n, size));
+}
+
+export function isPerimeterForSize(p: Pos, size: number): boolean {
+  const [x, y] = xy(p, size);
+  return x === 0 || y === 0 || x === size - 1 || y === size - 1;
 }
 
 export function isPerimeter(p: Pos): boolean {
-  const [x, y] = xy(p);
-  return x === 0 || y === 0 || x === SIZE - 1 || y === SIZE - 1;
+  return isPerimeterForSize(p, SIZE);
 }
 
-export const PERIMETER: readonly Pos[] = ALL_POSITIONS.filter(isPerimeter);
+const perimetersBySize = new Map<number, readonly Pos[]>();
+
+export function perimeterForSize(size = SIZE): readonly Pos[] {
+  let perimeter = perimetersBySize.get(size);
+  if (!perimeter) {
+    perimeter = positionsForSize(size).filter((p) => isPerimeterForSize(p, size));
+    perimetersBySize.set(size, perimeter);
+  }
+  return perimeter;
+}
+
+export const PERIMETER = perimeterForSize(SIZE);
 
 /** Intersections reachable from `from` using only segments for which `open` is true. */
-export function reachable(from: Pos, open: (a: Pos, b: Pos) => boolean): Set<Pos> {
+export function reachable(from: Pos, open: (a: Pos, b: Pos) => boolean, size = SIZE): Set<Pos> {
   const seen = new Set<Pos>([from]);
   const queue = [from];
   while (queue.length) {
     const p = queue.shift()!;
-    for (const n of neighbors(p)) {
+    for (const n of neighbors(p, size)) {
       if (!seen.has(n) && open(p, n)) {
         seen.add(n);
         queue.push(n);
@@ -90,10 +133,10 @@ export function reachable(from: Pos, open: (a: Pos, b: Pos) => boolean): Set<Pos
 }
 
 /** Intersections strictly between a and b on a straight orthogonal/diagonal line, or null if not on one. */
-export function straightLine(a: Pos, b: Pos): Pos[] | null {
+export function straightLine(a: Pos, b: Pos, size = SIZE): Pos[] | null {
   if (a === b) return null;
-  const [ax, ay] = xy(a);
-  const [bx, by] = xy(b);
+  const [ax, ay] = xy(a, size);
+  const [bx, by] = xy(b, size);
   const dx = bx - ax;
   const dy = by - ay;
   if (dx !== 0 && dy !== 0 && Math.abs(dx) !== Math.abs(dy)) return null;
@@ -101,7 +144,7 @@ export function straightLine(a: Pos, b: Pos): Pos[] | null {
   const sx = Math.sign(dx);
   const sy = Math.sign(dy);
   const path: Pos[] = [];
-  for (let i = 1; i < steps; i++) path.push(pos(ax + sx * i, ay + sy * i));
+  for (let i = 1; i < steps; i++) path.push(pos(ax + sx * i, ay + sy * i, size));
   return path;
 }
 
@@ -114,10 +157,11 @@ export function lineOfSight(
   b: Pos,
   isBlocked: (seg: SegmentKey) => boolean,
   isOccupied: (p: Pos) => boolean,
+  size = SIZE,
 ): boolean {
-  const between = straightLine(a, b);
+  const between = straightLine(a, b, size);
   if (!between) return false;
   const chain = [a, ...between, b];
-  for (let i = 0; i + 1 < chain.length; i++) if (isBlocked(segKey(chain[i]!, chain[i + 1]!))) return false;
+  for (let i = 0; i + 1 < chain.length; i++) if (isBlocked(segKey(chain[i]!, chain[i + 1]!, size))) return false;
   return between.every((p) => !isOccupied(p));
 }

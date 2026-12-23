@@ -2,18 +2,38 @@
 export const RULEBOOK = {
   path: 'rulebook/src/crossroads.html',
   /** Last commit touching the rulebook source. */
-  commit: 'eb587fcf83369d919d6f523b3dc3d01df76a4b05',
+  commit: 'c8bedbb4724baf8093b136637b8cdd0bf8bf7fd1',
   /** Git blob hash of the current rulebook source. */
-  blob: 'cb2d3e9a96cfdc6eb6d4be2849fffbd10748c051',
+  blob: 'b1a15bb3dbb1e96555fe4b0488e71cb2021911c5',
 } as const;
 
-export const ENGINE_VERSION = '0.15.0';
+export const ENGINE_VERSION = '0.16.0';
 
 export const PLAYTEST_RULESET = {
   id: 'crossroads-digital-game',
-  version: '0.15.0',
+  version: '0.16.0',
   scope: 'crossroads-digital-game',
   amendments: [
+    {
+      id: 'sorcerer-teleport-consumes-ordinary-move',
+      description:
+        'Choosing Teleport consumes the Sorcerer’s ordinary Move even when the Action check fails; Teleport is unavailable after moving, and a natural-20 bonus move remains separate.',
+    },
+    {
+      id: 'ranger-stride-once-per-activation',
+      description:
+        'Ranger Stride enhances at most one Dash per Ranger activation and does not affect normal movement.',
+    },
+    {
+      id: 'monk-vault-passive-dash-dc13',
+      description:
+        'Monk is Passive with Dash DC 13; Vault affects every Dash and never normal movement.',
+    },
+    {
+      id: 'warlock-action-dc-5',
+      description:
+        'Warlock Destroy uses Action DC 5.',
+    },
     {
       id: 'alternating-team-matches',
       description:

@@ -1,8 +1,19 @@
-import { ALL_CHARACTERS, CORE_CHARACTERS } from './characters';
+import { ALL_CHARACTERS, CORE_CHARACTERS, STARTER_CHARACTERS } from './characters';
 import './characters';
 import { getAction, hasAction } from './actions';
 import { clone } from './clone';
-import { ALL_SEGMENTS, isAdjacent, isPerimeter, isValidSegment, PERIMETER, pos, SIZE, type Pos } from './board';
+import {
+  boardSizeForMap,
+  isAdjacent,
+  isPerimeter,
+  isPerimeterForSize,
+  isValidSegment,
+  perimeterForSize,
+  pos,
+  segmentsForSize,
+  STARTER_SIZE,
+  type Pos,
+} from './board';
 import { cardLabel, cardPoints, makeDeck } from './cards';
 import { randInt, rollD20, shuffle } from './rng';
 import {
@@ -59,6 +70,13 @@ function illegal(message: string): never {
 
 /** Crest sites printed on the board: Crown (3,3), Dragon (5,3), Tree (4,5). */
 export const DEFAULT_STACK_POSITIONS: [Pos, Pos, Pos] = [pos(3, 3), pos(5, 3), pos(4, 5)];
+export const STARTER_STACK_POSITIONS: [Pos] = [pos(3, 3, STARTER_SIZE)];
+export const STARTER_CHARACTER_POSITIONS: Readonly<Record<string, Pos>> = {
+  warrior: pos(0, 0, STARTER_SIZE),
+  druid: pos(6, 0, STARTER_SIZE),
+  ranger: pos(6, 6, STARTER_SIZE),
+  merchant: pos(0, 6, STARTER_SIZE),
+};
 
 /** Playtest scope (designer ruling 21). */
 export const LIMITS = { players: [2, 6], characters: [6, 12], stackSize: [3, 15], barriers: [0, 20] } as const;
@@ -83,6 +101,8 @@ function d20(draft: GameState): number {
 
 function validateConfig(config: GameConfig): void {
   if (!inRange(config.players.length, LIMITS.players)) illegal(`Players must be ${LIMITS.players.join('–')}`);
+  if (config.map !== undefined && config.map !== 'standard' && config.map !== 'starter') illegal('Unknown board map');
+  const boardSize = boardSizeForMap(config.map);
   if (config.matchMode !== undefined && config.matchMode !== 'freeForAll' && config.matchMode !== 'teams') {
     illegal('Unknown match mode');
   }
@@ -105,6 +125,7 @@ function validateConfig(config: GameConfig): void {
     }
   }
   const selection = config.characterSelection;
+  if (config.map === 'starter' && selection) illegal('The Starter map uses a fixed Hero roster');
   if (selection) {
     if (selection.mode !== 'randomDraft' && selection.mode !== 'playerSelection') illegal('Unknown character selection mode');
     if (selection.pool !== 'coreOnly' && selection.pool !== 'mixed') illegal('Unknown character pool');
@@ -128,7 +149,23 @@ function validateConfig(config: GameConfig): void {
     ) {
       illegal(`The ${selection.pool} pool must contain its complete canonical roster`);
     }
-  } else if (!inRange(config.characters.length, LIMITS.characters)) {
+  } else if (
+    config.map === 'starter' &&
+    (config.characters.length !== STARTER_CHARACTERS.length ||
+      STARTER_CHARACTERS.some((expected) => {
+        const actual = config.characters.find((character) => character.id === expected.id);
+        return (
+          !actual ||
+          actual.name !== expected.name ||
+          actual.action !== expected.action ||
+          actual.dc !== expected.dc ||
+          actual.dashDc !== expected.dashDc ||
+          JSON.stringify(actual.passives ?? []) !== JSON.stringify(expected.passives ?? [])
+        );
+      }))
+  ) {
+    illegal('The Starter map requires the fixed Warrior, Druid, Ranger and Merchant roster');
+  } else if (config.map !== 'starter' && !inRange(config.characters.length, LIMITS.characters)) {
     illegal(`Characters must be ${LIMITS.characters.join('–')}`);
   }
   if (!inRange(config.stackSize, LIMITS.stackSize)) illegal(`Stack size must be ${LIMITS.stackSize.join('–')}`);
@@ -155,31 +192,53 @@ function validateConfig(config: GameConfig): void {
       if (new Set(c.passives).size !== c.passives.length) illegal(`Duplicate passive for ${c.id}`);
     }
   }
-  const stacks = config.stackPositions ?? DEFAULT_STACK_POSITIONS;
-  if (new Set(stacks).size !== 3) illegal('Three distinct stack positions are required');
+  const stacks =
+    config.stackPositions ?? (config.map === 'starter' ? STARTER_STACK_POSITIONS : DEFAULT_STACK_POSITIONS);
+  const requiredStackCount = config.map === 'starter' ? 1 : 3;
+  if (!Array.isArray(stacks) || stacks.length !== requiredStackCount || new Set(stacks).size !== requiredStackCount) {
+    illegal(`${requiredStackCount} distinct stack position${requiredStackCount === 1 ? '' : 's'} required`);
+  }
   for (const p of stacks) {
     // Rulebook §Setup: stacks sit near the centre with multiple routes, away from the perimeter start positions.
-    if (!inRange(p, [0, SIZE * SIZE - 1]) || isPerimeter(p)) illegal(`Stack position ${p} must be an interior intersection`);
+    if (!inRange(p, [0, boardSize * boardSize - 1]) || isPerimeterForSize(p, boardSize)) {
+      illegal(`Stack position ${p} must be an interior intersection`);
+    }
+  }
+  if (config.map === 'starter' && stacks[0] !== STARTER_STACK_POSITIONS[0]) {
+    illegal('The Starter map has one central Tree stack position');
   }
 }
 
 /** Rulebook §Setup: starting positions are unoccupied perimeter intersections more than one normal move from every stack. */
 function placementError(state: GameState, p: Pos): string | null {
-  if (!isPerimeter(p)) return `${p} is not a perimeter intersection`;
+  const boardSize = boardSizeForMap(state.config.map);
+  if (!isPerimeterForSize(p, boardSize)) return `${p} is not a perimeter intersection`;
   if (isPositionBlocked(state, p)) return `${p} is blocked`;
   if (isOccupied(state, p)) return `${p} is occupied`;
-  if (state.stacks.some((s) => s.pos === p || isAdjacent(s.pos, p))) return `${p} is within one move of a stack`;
+  if (state.stacks.some((s) => s.pos === p || isAdjacent(s.pos, p, boardSize))) {
+    return `${p} is within one move of a stack`;
+  }
   return null;
 }
 
 function beginCharacterPlacement(draft: GameState, chooseStarter: boolean): void {
   if (chooseStarter) draft.setupPlayer = rand(draft, draft.players.length);
   draft.phase = 'placeCharacters';
+  if (draft.config.map === 'starter') {
+    for (const id of draft.characterOrder) {
+      const position = STARTER_CHARACTER_POSITIONS[id];
+      if (position === undefined) illegal(`The Starter map has no starting position for ${id}`);
+      draft.characters[id]!.pos = position;
+    }
+    log(draft, 'placement', 'The four starter Heroes take their fixed corner positions');
+    beginBarrierPhase(draft);
+    return;
+  }
   const placement = draft.config.characterPlacement ?? 'auto';
   if (placement === 'manual') return;
   if (placement === 'auto') {
     for (const id of draft.characterOrder) {
-      const options = PERIMETER.filter((p) => placementError(draft, p) === null);
+      const options = perimeterForSize(boardSizeForMap(draft.config.map)).filter((p) => placementError(draft, p) === null);
       draft.characters[id]!.pos = options[rand(draft, options.length)]!;
     }
   } else {
@@ -222,7 +281,9 @@ export function createGame(config: GameConfig): GameState {
         { id: c.id, pos: null, status: 'ready' as const, enhancedMovementUsed: false },
       ]),
     ),
-    stacks: (config.stackPositions ?? DEFAULT_STACK_POSITIONS).map((p) => ({ pos: p, cards: [] })),
+    stacks: (config.stackPositions ?? (config.map === 'starter' ? STARTER_STACK_POSITIONS : DEFAULT_STACK_POSITIONS)).map(
+      (p) => ({ pos: p, cards: [] }),
+    ),
     deck: [],
     discard: [],
     barriers: [],
@@ -292,7 +353,9 @@ function beginBarrierPhase(draft: GameState): void {
 }
 
 export function legalBarrierSegments(state: GameState): string[] {
-  return ALL_SEGMENTS.filter((seg) => !isSegmentBlocked(state, seg) && setupRoutesOk(state, seg));
+  return segmentsForSize(boardSizeForMap(state.config.map)).filter(
+    (seg) => !isSegmentBlocked(state, seg) && setupRoutesOk(state, seg),
+  );
 }
 
 function dealAndStart(draft: GameState): void {
@@ -811,7 +874,7 @@ function execute(draft: GameState, cmd: Command): void {
     }
     case 'placeBarrier': {
       if (draft.phase !== 'placeBarriers') illegal('Not placing barriers');
-      if (!isValidSegment(cmd.seg)) illegal(`Invalid segment ${cmd.seg}`);
+      if (!isValidSegment(cmd.seg, boardSizeForMap(draft.config.map))) illegal(`Invalid segment ${cmd.seg}`);
       if (isSegmentBlocked(draft, cmd.seg)) illegal('A segment can hold only one barrier');
       if (!setupRoutesOk(draft, cmd.seg)) illegal('Each stack must keep a route from at least one character');
       draft.barriers.push({ seg: cmd.seg });
@@ -1018,7 +1081,9 @@ export function legalCommands(state: GameState): Command[] {
     case 'placeCharacters':
       for (const id of state.characterOrder) {
         if (state.characters[id]!.pos !== null) continue;
-        for (const p of PERIMETER) if (placementError(state, p) === null) out.push({ type: 'placeCharacter', characterId: id, pos: p });
+        for (const p of perimeterForSize(boardSizeForMap(state.config.map))) {
+          if (placementError(state, p) === null) out.push({ type: 'placeCharacter', characterId: id, pos: p });
+        }
       }
       break;
     case 'placeBarriers':

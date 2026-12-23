@@ -1,9 +1,10 @@
 import {
   ALL_CHARACTERS,
-  ALL_SEGMENTS,
+  boardSizeForMap,
   ACTION_REFERENCE,
   BOT_STRATEGIES,
   CORE_CHARACTERS,
+  STARTER_CHARACTERS,
   decisionPlayerIndex,
   dashDifficultyClass,
   ENGINE_VERSION,
@@ -17,7 +18,10 @@ import {
   restReservationOwner,
   seatForPlayer,
   segEnds,
+  positionsForSize,
+  segmentsForSize,
   xy,
+  type BoardMap,
   type BotStrategy,
   type Card,
   type CharacterStatus,
@@ -30,7 +34,7 @@ import {
   type PlayerSeat,
 } from '../engine';
 import { cardView } from './card-view';
-import { cardWellViews, STACK_NAMES } from './card-wells';
+import { cardWellViews, stackNameForIndex } from './card-wells';
 import {
   BOARD_EDGE_STROKE_WIDTH,
   BOARD_INTERSECTION_RADIUS,
@@ -116,9 +120,10 @@ function generateSetupSeed(): number {
 
 const DEFAULT_PLAYER_COUNT = 2;
 const SETUP_PRESETS = {
-  fast: { characterCount: 6, stackSize: 5 },
-  standard: { characterCount: 9, stackSize: 10 },
-  epic: { characterCount: 12, stackSize: 15 },
+  fast: { characterCount: 6, stackSize: 5, map: 'standard' },
+  standard: { characterCount: 9, stackSize: 10, map: 'standard' },
+  epic: { characterCount: 12, stackSize: 15, map: 'standard' },
+  starter: { characterCount: 4, stackSize: 5, map: 'starter' },
 } as const;
 type SetupPreset = keyof typeof SETUP_PRESETS;
 
@@ -496,21 +501,32 @@ function noteNewDiceEvent(
   if (result && result.eventId !== previousEventId) diceAnimationRequest = result.eventId;
 }
 
-function coordinateLabel(position: Pos): string {
-  const [x, y] = xy(position);
+function coordinateLabel(position: Pos, map: BoardMap = session?.config.map ?? 'standard'): string {
+  const [x, y] = xy(position, boardSizeForMap(map));
   return `${String.fromCharCode(65 + x)}${y + 1}`;
 }
 
-function segmentLabel(segment: string): string {
+function segmentLabel(segment: string, map: BoardMap = session?.config.map ?? 'standard'): string {
   const [a, b] = segEnds(segment);
-  return `${coordinateLabel(a)}–${coordinateLabel(b)}`;
+  return `${coordinateLabel(a, map)}–${coordinateLabel(b, map)}`;
 }
 
-function segmentPoint(segment: string, fraction: number): [number, number] {
+function boardPoint(position: Pos, size: number): [number, number] {
+  const [x, y] = xy(position, size);
+  const pitch = 800 / (size - 1);
+  return [50 + x * pitch, 50 + y * pitch];
+}
+
+function segmentPoint(
+  segment: string,
+  fraction: number,
+  size = boardSizeForMap(session?.config.map ?? 'standard'),
+): [number, number] {
   const [a, b] = segEnds(segment);
-  const [ax, ay] = xy(a);
-  const [bx, by] = xy(b);
-  return [50 + (ax + (bx - ax) * fraction) * 100, 50 + (ay + (by - ay) * fraction) * 100];
+  const [ax, ay] = xy(a, size);
+  const [bx, by] = xy(b, size);
+  const pitch = 800 / (size - 1);
+  return [50 + (ax + (bx - ax) * fraction) * pitch, 50 + (ay + (by - ay) * fraction) * pitch];
 }
 
 function characterName(state: GameState, id: string): string {
@@ -920,7 +936,7 @@ function prepareBoardSelections(state: GameState, commands: Command[]): void {
       ];
       for (const sourcePos of sourcePositions) {
         const stackIndex = state.stacks.findIndex((stack) => stack.pos === sourcePos);
-        const stackName = STACK_NAMES[stackIndex] ?? 'stack';
+        const stackName = stackNameForIndex(stackIndex, state.config.map);
         boardPositionsForRender.set(sourcePos, {
           kind: 'pilfer-source-stack',
           stackPos: sourcePos,
@@ -1086,6 +1102,9 @@ function prepareBoardSelections(state: GameState, commands: Command[]): void {
 }
 
 function renderBoard(state: GameState): string {
+  const map = state.config.map ?? 'standard';
+  const size = boardSizeForMap(map);
+  const positions = positionsForSize(size);
   const stacksByPosition = new Map(state.stacks.map((stack, index) => [stack.pos, { stack, index }]));
   const barriersBySegment = new Map(state.barriers.map((barrier) => [barrier.seg, barrier]));
   const firstPosition = boardPositionsForRender.keys().next().value;
@@ -1097,26 +1116,26 @@ function renderBoard(state: GameState): string {
           return character !== undefined && character.pos !== null;
         })
       : undefined;
-  const gridLines = ALL_SEGMENTS.map((segment) => {
+  const gridLines = segmentsForSize(size).map((segment) => {
     const [a, b] = segEnds(segment);
-    const [ax, ay] = xy(a);
-    const [bx, by] = xy(b);
-    const edge = trimBoardEdgeToIntersectionMarkers(50 + ax * 100, 50 + ay * 100, 50 + bx * 100, 50 + by * 100);
+    const [ax, ay] = boardPoint(a, size);
+    const [bx, by] = boardPoint(b, size);
+    const edge = trimBoardEdgeToIntersectionMarkers(ax, ay, bx, by);
     return `<line class="board-edge" data-seg="${escapeHtml(segment)}" x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}" stroke-width="${BOARD_EDGE_STROKE_WIDTH}" />`;
   }).join('');
   const barrierLines = [...barriersBySegment.entries()]
     .map(([segment]) => {
-      const [x1, y1] = segmentPoint(segment, 1 / 6);
-      const [x2, y2] = segmentPoint(segment, 5 / 6);
-      return `<line class="barrier-line" data-seg="${escapeHtml(segment)}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" aria-label="barrier ${escapeHtml(segmentLabel(segment))}" />`;
+      const [x1, y1] = segmentPoint(segment, 1 / 6, size);
+      const [x2, y2] = segmentPoint(segment, 5 / 6, size);
+      return `<line class="barrier-line" data-seg="${escapeHtml(segment)}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" aria-label="barrier ${escapeHtml(segmentLabel(segment, map))}" />`;
     })
     .join('');
   const segmentTargets = [...boardSegmentsForRender.entries()]
     .map(([segment, selection]) => {
-      const [x1, y1] = segmentPoint(segment, 1 / 6);
-      const [x2, y2] = segmentPoint(segment, 5 / 6);
-      const [hitX1, hitY1] = segmentPoint(segment, 1 / 3);
-      const [hitX2, hitY2] = segmentPoint(segment, 2 / 3);
+      const [x1, y1] = segmentPoint(segment, 1 / 6, size);
+      const [x2, y2] = segmentPoint(segment, 5 / 6, size);
+      const [hitX1, hitY1] = segmentPoint(segment, 1 / 3, size);
+      const [hitX2, hitY2] = segmentPoint(segment, 2 / 3, size);
       return `<g class="segment-target segment-choice-${selection.style}" data-board-seg="${escapeHtml(segment)}" role="button" tabindex="${segment === firstSegment ? 0 : -1}" aria-label="${escapeHtml(selection.label)}">
         <title>${escapeHtml(selection.label)}</title>
         <line class="segment-marker" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />
@@ -1127,12 +1146,11 @@ function renderBoard(state: GameState): string {
     .join('');
   const wardMarkers = [...new Set(state.wards.map((ward) => ward.position))]
     .map((position) => {
-        const x = 50 + (position % 9) * 100;
-        const y = 50 + Math.floor(position / 9) * 100;
+        const [x, y] = boardPoint(position, size);
         const creators = state.wards
           .filter((ward) => ward.position === position)
           .map((ward) => characterName(state, ward.creatorId));
-        const label = `Ward at ${coordinateLabel(position)}, created by ${creators.join(' and ')}`;
+        const label = `Ward at ${coordinateLabel(position, map)}, created by ${creators.join(' and ')}`;
         return `<g class="ward-marker" data-render-key="ward-${position}" role="img" aria-label="${escapeHtml(label)}">
           <title>${escapeHtml(label)}</title>
           ${wardRingMarkup(x, y)}
@@ -1141,12 +1159,11 @@ function renderBoard(state: GameState): string {
     .join('');
   const blockedPositionMarkers = [...new Set(state.blockedPositions.map((blocked) => blocked.position))]
       .map((position) => {
-        const x = 50 + (position % 9) * 100;
-        const y = 50 + Math.floor(position / 9) * 100;
+        const [x, y] = boardPoint(position, size);
         const creators = state.blockedPositions
           .filter((blocked) => blocked.position === position)
           .map((blocked) => characterName(state, blocked.creatorId));
-        const label = `Blocked intersection at ${coordinateLabel(position)}, created by ${creators.join(' and ')}; it blocks Hero movement and line of sight`;
+        const label = `Blocked intersection at ${coordinateLabel(position, map)}, created by ${creators.join(' and ')}; it blocks Hero movement and line of sight`;
         return `<g class="blocked-position-marker" data-render-key="blocked-${position}" role="img" aria-label="${escapeHtml(label)}">
           <title>${escapeHtml(label)}</title>
           ${blockedPositionTokenMarkup(x, y)}
@@ -1154,18 +1171,17 @@ function renderBoard(state: GameState): string {
       })
       .join('');
 
-  const coordinateLabels = Array.from({ length: 9 }, (_, i) => {
-    const offset = 50 + i * 100;
+  const pitch = 800 / (size - 1);
+  const coordinateLabels = Array.from({ length: size }, (_, i) => {
+    const offset = 50 + i * pitch;
     return `<text class="coordinate-label" x="${offset}" y="24">${String.fromCharCode(65 + i)}</text><text class="coordinate-label" x="22" y="${offset + 5}">${i + 1}</text>`;
   }).join('');
-  const nodeDots = Array.from({ length: 81 }, (_, position) => {
-    const x = 50 + (position % 9) * 100;
-    const y = 50 + Math.floor(position / 9) * 100;
+  const nodeDots = positions.map((position) => {
+    const [x, y] = boardPoint(position, size);
     return `<circle class="node-dot" cx="${x}" cy="${y}" r="${BOARD_INTERSECTION_RADIUS}" stroke-width="${BOARD_INTERSECTION_STROKE_WIDTH}" />`;
   }).join('');
-  const nodes = Array.from({ length: 81 }, (_, position) => {
-    const x = 50 + (position % 9) * 100;
-    const y = 50 + Math.floor(position / 9) * 100;
+  const nodes = positions.map((position) => {
+    const [x, y] = boardPoint(position, size);
     const selection = boardPositionsForRender.get(position);
     if (!selection) return '';
     const characterId = state.characterOrder.find((id) => state.characters[id]?.pos === position);
@@ -1178,13 +1194,12 @@ function renderBoard(state: GameState): string {
 
   const stackMarkers = [...stacksByPosition.entries()]
     .map(([position, { stack, index }]) => {
-      const x = 50 + (position % 9) * 100;
-      const y = 50 + Math.floor(position / 9) * 100;
-      const name = STACK_NAMES[index] ?? `Stack ${index + 1}`;
+      const [x, y] = boardPoint(position, size);
+      const name = stackNameForIndex(index, map);
       const count = stack.cards.length;
       const top = stack.cards.at(-1);
       const view = top ? cardView(top) : null;
-      const description = `${name} stack at ${coordinateLabel(position)}, ${count} ${count === 1 ? 'card' : 'cards'}${view ? `; top ${view.accessible}` : ''}`;
+      const description = `${name} stack at ${coordinateLabel(position, map)}, ${count} ${count === 1 ? 'card' : 'cards'}${view ? `; top ${view.accessible}` : ''}`;
       const face = view
         ? `<g class="stack-card card-${view.color}" data-stack-pos="${position}" role="img" aria-label="${escapeHtml(`${name} top: ${view.accessible}`)}">
             <rect class="stack-card-frame" x="${x + 30}" y="${y - 62}" width="46" height="60" rx="5" />
@@ -1211,11 +1226,10 @@ function renderBoard(state: GameState): string {
     .map((id) => {
       const character = state.characters[id]!;
       if (character.pos === null) return '';
-      const x = 50 + (character.pos % 9) * 100;
-      const y = 50 + Math.floor(character.pos / 9) * 100;
+      const [x, y] = boardPoint(character.pos, size);
       const name = characterName(state, id);
       const status = character.status;
-      const label = `View ${name} details, ${status}, at ${coordinateLabel(character.pos)}`;
+      const label = `View ${name} details, ${status}, at ${coordinateLabel(character.pos, map)}`;
       const lastClaimant = state.lastClaimingCharacterId === id;
       const claimantDescriptionId = `last-claimant-board-tooltip-${id}`;
       const art = characterTokenArt(name, status);
@@ -1242,8 +1256,9 @@ function renderBoard(state: GameState): string {
     })
     .join('');
 
-  return `<svg class="board-svg" viewBox="0 0 900 900" role="group" aria-label="Crossroads 9 by 9 game board. Use arrow keys to browse legal choices.">
-    <title>Crossroads game board. Coordinates run from A1 to I9.</title>
+  const finalCoordinate = `${String.fromCharCode(64 + size)}${size}`;
+  return `<svg class="board-svg" viewBox="0 0 900 900" role="group" aria-label="Crossroads ${size} by ${size} game board. Use arrow keys to browse legal choices.">
+    <title>Crossroads game board. Coordinates run from A1 to ${finalCoordinate}.</title>
     <rect class="board-background" x="20" y="20" width="860" height="860" rx="18" />
     <g class="coordinate-label-layer" aria-hidden="true">${coordinateLabels}</g>
     <g class="edge-layer">${gridLines}</g>
@@ -1365,6 +1380,7 @@ function renderSetup(): string {
       <h2 id="setup-title" tabindex="-1">Set up a Crossroads game</h2>
       <p class="setup-intro">Assign each seat as human or bot, and choose a strategy independently for every bot.</p>
       <form id="setup-form">
+        <input id="setup-map" name="map" type="hidden" value="standard" />
         <div class="setup-grid">
           <fieldset class="setup-section">
             <legend>Players</legend>
@@ -1397,17 +1413,20 @@ function renderSetup(): string {
         <fieldset class="setup-section roster-section">
           <legend>Character selection</legend>
           <div class="setup-presets" role="group" aria-label="Quick game presets">
-            <button type="button" class="setup-preset-button" id="setup-preset-fast" data-setup-preset="fast">
+            <button type="button" class="setup-preset-button" id="setup-preset-fast" data-setup-preset="fast" aria-pressed="false">
               <strong>Fast</strong><span>6 Heroes · 5 cards per stack</span>
             </button>
-            <button type="button" class="setup-preset-button" id="setup-preset-standard" data-setup-preset="standard">
+            <button type="button" class="setup-preset-button" id="setup-preset-standard" data-setup-preset="standard" aria-pressed="false">
               <strong>Standard</strong><span>9 Heroes · 10 cards per stack</span>
             </button>
-            <button type="button" class="setup-preset-button" id="setup-preset-epic" data-setup-preset="epic">
+            <button type="button" class="setup-preset-button" id="setup-preset-epic" data-setup-preset="epic" aria-pressed="false">
               <strong>Epic</strong><span>12 Heroes · 15 cards per stack</span>
             </button>
+            <button type="button" class="setup-preset-button" id="setup-preset-starter" data-setup-preset="starter" aria-pressed="false">
+              <strong>Starter</strong><span>4 fixed Heroes · 5 cards in one Tree stack</span>
+            </button>
           </div>
-          <p class="field-hint">Quick presets use the Mixed Hero roster; Hero count is the shared pool size, and cards are per stack.</p>
+          <p class="field-hint" id="setup-preset-hint">The Starter preset fixes Warrior, Druid, Ranger and Merchant on the 7×7 map with one Tree stack. Fast, Standard and Epic use the Mixed Hero roster.</p>
           <div class="setup-grid selection-grid">
             <label class="selection-field" for="selection-mode">
               <span class="field-label">Selection method</span>
@@ -1428,8 +1447,8 @@ function renderSetup(): string {
               <input id="character-count" name="characterCount" type="number" min="6" max="10" step="1" value="8" required />
             </label>
           </div>
-          <p class="field-hint">Choose 6–10 characters from the core pool or 6–12 from the mixed pool. Random Draft uses the game seed; Player Selection presents each legal pick as an engine command.</p>
-          <p class="field-hint">Core: ${CORE_CHARACTERS.map((character) => escapeHtml(character.name)).join(', ')}. Advanced: ${ALL_CHARACTERS.filter((character) => !CORE_CHARACTERS.some((core) => core.id === character.id)).map((character) => escapeHtml(character.name)).join(', ')}.</p>
+          <p class="field-hint" id="selection-method-hint">Choose 6–10 characters from the core pool or 6–12 from the mixed pool. Random Draft uses the game seed; Player Selection presents each legal pick as an engine command.</p>
+          <p class="field-hint" id="character-roster-list">Core: ${CORE_CHARACTERS.map((character) => escapeHtml(character.name)).join(', ')}. Advanced: ${ALL_CHARACTERS.filter((character) => !CORE_CHARACTERS.some((core) => core.id === character.id)).map((character) => escapeHtml(character.name)).join(', ')}.</p>
         </fieldset>
         <button type="submit" class="primary-button">Begin game setup</button>
       </form>
@@ -2243,7 +2262,7 @@ function renderStacksAndBarriers(state: GameState): string {
       .map((stack, index) => {
         const top = stack.cards.at(-1);
         const view = top ? cardView(top) : null;
-        return `<li><strong>${escapeHtml(STACK_NAMES[index] ?? `Stack ${index + 1}`)}</strong><span>${coordinateLabel(stack.pos)} · ${stack.cards.length} ${stack.cards.length === 1 ? 'card' : 'cards'}${view ? ` · top <span class="card-${view.color}">${view.label}</span> (${view.points} pt)` : ''}</span></li>`;
+        return `<li><strong>${escapeHtml(stackNameForIndex(index, state.config.map))}</strong><span>${coordinateLabel(stack.pos, state.config.map)} · ${stack.cards.length} ${stack.cards.length === 1 ? 'card' : 'cards'}${view ? ` · top <span class="card-${view.color}">${view.label}</span> (${view.points} pt)` : ''}</span></li>`;
       })
       .join('')}</ul>
     <p class="barrier-summary">${state.barriers.length} / 20 barriers · setup roll ${state.barrierCap}</p>
@@ -2268,7 +2287,7 @@ function renderStacksAndBarriers(state: GameState): string {
 }
 
 function renderCardWells(state: GameState): string {
-  const wells = cardWellViews(state.stacks);
+  const wells = cardWellViews(state.stacks, state.config.map);
   return `<section class="card card-wells" aria-label="Card wells">
     <div class="card-well-list">${wells
       .map((well, index) => `<section class="card-well" aria-labelledby="card-well-title-${index}">
@@ -3258,20 +3277,46 @@ function syncCharacterPoolField(): void {
   const count = document.querySelector<HTMLInputElement>('#character-count');
   if (!pool || !count) throw new Error('The character pool and shared-Hero count controls are required.');
   const maximum = pool.value === 'coreOnly' ? 10 : 12;
+  count.min = '6';
   count.max = String(maximum);
   if (count.value !== '' && count.valueAsNumber > maximum) count.value = String(maximum);
 }
 
 function applySetupPreset(preset: SetupPreset): void {
+  const mapField = document.querySelector<HTMLInputElement>('#setup-map');
+  const selectionMode = document.querySelector<HTMLSelectElement>('#selection-mode');
   const pool = document.querySelector<HTMLSelectElement>('#character-pool');
   const count = document.querySelector<HTMLInputElement>('#character-count');
   const stackSize = document.querySelector<HTMLInputElement>('#stack-size');
-  if (!pool || !count || !stackSize) throw new Error('The setup preset controls are unavailable.');
+  const selectionHint = document.querySelector<HTMLElement>('#selection-method-hint');
+  const rosterList = document.querySelector<HTMLElement>('#character-roster-list');
+  if (!mapField || !selectionMode || !pool || !count || !stackSize || !selectionHint || !rosterList) {
+    throw new Error('The setup preset controls are unavailable.');
+  }
   const values = SETUP_PRESETS[preset];
-  pool.value = 'mixed';
+  const isStarter = preset === 'starter';
+  mapField.value = values.map;
+  for (const control of document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+    '#selection-mode, #character-pool, #character-count',
+  )) {
+    control.disabled = isStarter;
+  }
+  selectionMode.value = 'randomDraft';
+  pool.value = isStarter ? 'coreOnly' : 'mixed';
   syncCharacterPoolField();
+  count.min = isStarter ? '4' : '6';
+  if (isStarter) count.max = '4';
   count.value = String(values.characterCount);
   stackSize.value = String(values.stackSize);
+  selectionHint.textContent = isStarter
+    ? 'Starter uses this fixed four-Hero roster; draft and pool settings do not apply.'
+    : 'Choose 6–10 characters from the core pool or 6–12 from the mixed pool. Random Draft uses the game seed; Player Selection presents each legal pick as an engine command.';
+  rosterList.textContent = isStarter
+    ? `Starter roster: ${STARTER_CHARACTERS.map((character) => character.name).join(', ')}.`
+    : `Core: ${CORE_CHARACTERS.map((character) => character.name).join(', ')}. Advanced: ${ALL_CHARACTERS.filter((character) => !CORE_CHARACTERS.some((core) => core.id === character.id)).map((character) => character.name).join(', ')}.`;
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-setup-preset]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.setupPreset === preset));
+  }
 }
 
 function syncMatchModeField(activeCount: number): void {
@@ -3308,12 +3353,20 @@ function startGame(form: HTMLFormElement): void {
     }
     seats.push({ controller: 'bot', strategy });
   }
+  const mapValue = String(formData.get('map') ?? 'standard');
+  if (mapValue !== 'standard' && mapValue !== 'starter') {
+    setFeedback('error', 'Choose a valid game map.');
+    render();
+    return;
+  }
+  const map: BoardMap = mapValue;
+  const isStarter = map === 'starter';
   const selectionMode = String(formData.get('selectionMode'));
   const characterPool = String(formData.get('characterPool'));
   const matchMode = String(formData.get('matchMode') ?? 'freeForAll');
   if (
-    (selectionMode !== 'randomDraft' && selectionMode !== 'playerSelection') ||
-    (characterPool !== 'coreOnly' && characterPool !== 'mixed') ||
+    (!isStarter && selectionMode !== 'randomDraft' && selectionMode !== 'playerSelection') ||
+    (!isStarter && characterPool !== 'coreOnly' && characterPool !== 'mixed') ||
     (matchMode !== 'freeForAll' && matchMode !== 'teams') ||
     (matchMode === 'teams' && count !== 4 && count !== 6)
   ) {
@@ -3321,8 +3374,9 @@ function startGame(form: HTMLFormElement): void {
     render();
     return;
   }
-  const characters = characterPool === 'coreOnly' ? [...CORE_CHARACTERS] : [...ALL_CHARACTERS];
-  const characterCount = Number(formData.get('characterCount'));
+  const characters = isStarter
+    ? [...STARTER_CHARACTERS]
+    : characterPool === 'coreOnly' ? [...CORE_CHARACTERS] : [...ALL_CHARACTERS];
   const stackSize = Number(formData.get('stackSize'));
   const seed = Number(formData.get('seed'));
 
@@ -3330,11 +3384,20 @@ function startGame(form: HTMLFormElement): void {
     players,
     seats,
     matchMode,
+    map,
     characters,
-    characterSelection: { mode: selectionMode, pool: characterPool, count: characterCount },
+    ...(isStarter
+      ? {}
+      : {
+          characterSelection: {
+            mode: selectionMode === 'playerSelection' ? 'playerSelection' : 'randomDraft',
+            pool: characterPool === 'mixed' ? 'mixed' : 'coreOnly',
+            count: Number(formData.get('characterCount')),
+          },
+        }),
     stackSize,
     seed,
-    characterPlacement: 'manual',
+    ...(isStarter ? {} : { characterPlacement: 'manual' as const }),
     manualDice: formData.get('manualDice') === 'on',
   };
   try {

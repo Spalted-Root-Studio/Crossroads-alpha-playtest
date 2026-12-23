@@ -1,4 +1,4 @@
-import type { Pos, SegmentKey } from './board';
+import type { BoardMap, Pos, SegmentKey } from './board';
 import type { Card } from './cards';
 import type { PLAYTEST_RULESET, RULEBOOK } from './version';
 
@@ -24,6 +24,8 @@ export type PlayerSeat =
   | { controller: 'bot'; strategy: BotStrategy };
 
 export interface GameConfig {
+  /** Defaults to the standard 9×9 layout. */
+  map?: BoardMap;
   /** Player names in clockwise seating order (2–6). */
   players: string[];
   /** Teams assigns alternating seats (1, 3, 5 vs 2, 4, 6) to two teams. */
@@ -37,8 +39,8 @@ export interface GameConfig {
   /** Cards per stack (3–15). */
   stackSize: number;
   seed: number;
-  /** Defaults to the board's crest sites: (3,3), (5,3), (4,5). */
-  stackPositions?: [Pos, Pos, Pos];
+  /** Defaults to the selected map's stack sites. */
+  stackPositions?: Pos[];
   /** 'auto' (default) places characters on random perimeter intersections; 'manual' adds a placement phase; a map fixes positions. */
   characterPlacement?: 'auto' | 'manual' | Record<string, Pos>;
   /** Overrides the setup d20 roll for the number of barriers. */
