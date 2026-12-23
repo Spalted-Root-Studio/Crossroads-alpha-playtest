@@ -1132,7 +1132,7 @@ function renderBoard(state: GameState): string {
           .filter((ward) => ward.position === position)
           .map((ward) => characterName(state, ward.creatorId));
         const label = `Ward at ${coordinateLabel(position)}, created by ${creators.join(' and ')}`;
-        return `<g class="ward-marker" role="img" aria-label="${escapeHtml(label)}">
+        return `<g class="ward-marker" data-render-key="ward-${position}" role="img" aria-label="${escapeHtml(label)}">
           <title>${escapeHtml(label)}</title>
           ${wardRingMarkup(x, y)}
         </g>`;
@@ -1146,7 +1146,7 @@ function renderBoard(state: GameState): string {
           .filter((blocked) => blocked.position === position)
           .map((blocked) => characterName(state, blocked.creatorId));
         const label = `Blocked intersection at ${coordinateLabel(position)}, created by ${creators.join(' and ')}; it blocks Hero movement and line of sight`;
-        return `<g class="blocked-position-marker" role="img" aria-label="${escapeHtml(label)}">
+        return `<g class="blocked-position-marker" data-render-key="blocked-${position}" role="img" aria-label="${escapeHtml(label)}">
           <title>${escapeHtml(label)}</title>
           ${blockedPositionTokenMarkup(x, y)}
         </g>`;
@@ -1956,13 +1956,201 @@ function renderCharacterInfo(state: GameState, characterId: string | null = insp
   </section>`;
 }
 
+const RENDER_KEY_ATTRIBUTES = [
+  'id',
+  'data-player-seat',
+  'data-board-pos',
+  'data-board-seg',
+  'data-inspect-character',
+  'data-stack-pos',
+  'data-history-cursor',
+  'data-render-key',
+  'data-learning-action',
+  'data-ui-action',
+  'data-board-mode',
+  'data-action-type',
+  'data-setup-preset',
+  'data-wood-crop',
+  'data-dice3d-stage',
+  'aria-labelledby',
+] as const;
+const RENDER_KEY_CLASSES = [
+  'app-shell',
+  'material-definitions',
+  'app-header',
+  'app-footer',
+  'brand',
+  'toolbar',
+  'setup-page',
+  'setup-card',
+  'board-column',
+  'board-card',
+  'board-viewport',
+  'board-svg',
+  'coordinate-label-layer',
+  'edge-layer',
+  'node-dot-layer',
+  'barrier-layer',
+  'stack-layer',
+  'blocked-position-layer',
+  'character-layer',
+  'ward-layer',
+  'node-layer',
+  'segment-target-layer',
+  'roster-column',
+  'inspector-column',
+  'card-wells-column',
+  'turn-controls-panel',
+  'turn-prompt',
+  'controls-card',
+  'hero-roster-card',
+  'card-wells',
+  'card-well-list',
+  'card-well-face',
+  'dice-tray',
+  'pieces-card',
+  'character-info-card',
+  'hero-notebook-card',
+  'learning-panel',
+  'feedback',
+  'balance-profile-panel',
+] as const;
+
+function renderNodeKey(node: Node): string | null {
+  if (!(node instanceof Element)) return null;
+  for (const attribute of RENDER_KEY_ATTRIBUTES) {
+    const value = node.getAttribute(attribute);
+    if (value !== null) return `${node.namespaceURI}:${node.localName}:${attribute}:${value}`;
+  }
+  if (node.classList.contains('character-token-wrapper')) {
+    const tokenClass = [...node.classList].find((className) => className.startsWith('token-'));
+    if (tokenClass) return `character-token:${tokenClass}`;
+  }
+  if (node.classList.contains('hero-roster-item')) {
+    const characterId = node.querySelector<HTMLElement>('[data-inspect-character]')?.dataset.inspectCharacter;
+    if (characterId) return `hero-roster:${characterId}`;
+  }
+  if (node.classList.contains('history-step')) {
+    const cursor = node.querySelector<HTMLElement>('[data-history-cursor]')?.dataset.historyCursor;
+    if (cursor !== undefined) return `history-step:${cursor}`;
+  }
+  const stableClass = RENDER_KEY_CLASSES.find((className) => node.classList.contains(className));
+  return stableClass ? `class:${stableClass}` : null;
+}
+
+function canReuseRenderNode(current: Node, desired: Node): boolean {
+  if (current.nodeType !== desired.nodeType) return false;
+  if (current instanceof Element && desired instanceof Element) {
+    return current.namespaceURI === desired.namespaceURI && current.localName === desired.localName;
+  }
+  return true;
+}
+
+function updateRenderAttributes(current: Element, desired: Element): void {
+  for (const attribute of Array.from(current.attributes)) {
+    if (!desired.hasAttribute(attribute.name)) current.removeAttribute(attribute.name);
+  }
+  for (const attribute of Array.from(desired.attributes)) {
+    if (current.getAttribute(attribute.name) !== attribute.value) {
+      current.setAttribute(attribute.name, attribute.value);
+    }
+  }
+}
+
+function updateRenderControlState(current: Element, desired: Element): void {
+  if (current instanceof HTMLInputElement && desired instanceof HTMLInputElement) {
+    if (current.value !== desired.value) current.value = desired.value;
+    if (current.checked !== desired.checked) current.checked = desired.checked;
+  } else if (current instanceof HTMLTextAreaElement && desired instanceof HTMLTextAreaElement) {
+    if (current.value !== desired.value) current.value = desired.value;
+  } else if (current instanceof HTMLSelectElement && desired instanceof HTMLSelectElement) {
+    if (current.value !== desired.value) current.value = desired.value;
+  }
+}
+
+function reconcileRenderNode(current: Node, desired: Node): void {
+  if (!canReuseRenderNode(current, desired)) {
+    throw new Error('Cannot reconcile incompatible render nodes.');
+  }
+  if (current instanceof Element && desired instanceof Element) {
+    updateRenderAttributes(current, desired);
+    if (!current.hasAttribute('data-render-preserve-children')) {
+      reconcileRenderChildren(current, desired);
+    }
+    updateRenderControlState(current, desired);
+    return;
+  }
+  if (current.nodeValue !== desired.nodeValue) current.nodeValue = desired.nodeValue;
+}
+
+function reconcileRenderChildren(currentParent: Node, desiredParent: Node): void {
+  const currentChildren = Array.from(currentParent.childNodes);
+  const desiredChildren = Array.from(desiredParent.childNodes);
+  const used = new Set<Node>();
+  const nextChildren: Node[] = [];
+
+  desiredChildren.forEach((desired, index) => {
+    const desiredKey = renderNodeKey(desired);
+    let current: Node | undefined;
+    if (desiredKey !== null) {
+      current = currentChildren.find(
+        (candidate) =>
+          !used.has(candidate) &&
+          renderNodeKey(candidate) === desiredKey &&
+          canReuseRenderNode(candidate, desired),
+      );
+    } else {
+      const atIndex = currentChildren[index];
+      if (
+        atIndex &&
+        !used.has(atIndex) &&
+        renderNodeKey(atIndex) === null &&
+        canReuseRenderNode(atIndex, desired)
+      ) {
+        current = atIndex;
+      } else {
+        current = currentChildren.find(
+          (candidate) =>
+            !used.has(candidate) &&
+            renderNodeKey(candidate) === null &&
+            canReuseRenderNode(candidate, desired),
+        );
+      }
+    }
+
+    if (!current) {
+      nextChildren.push(desired.cloneNode(true));
+      return;
+    }
+    used.add(current);
+    reconcileRenderNode(current, desired);
+    nextChildren.push(current);
+  });
+
+  for (const child of currentChildren) {
+    if (!used.has(child)) currentParent.removeChild(child);
+  }
+  let reference = currentParent.firstChild;
+  for (const child of nextChildren) {
+    if (child === reference) {
+      reference = reference.nextSibling;
+    } else {
+      currentParent.insertBefore(child, reference);
+    }
+  }
+}
+
 function updateHeroReferencePreview(): void {
   if (!session) return;
   const panel = app!.querySelector<HTMLElement>('#character-info');
   if (!panel) return;
   const characterId = activeReferenceCharacterId(session.state);
   if (panel.dataset.referenceCharacter === characterId) return;
-  panel.outerHTML = renderCharacterInfo(session.state, characterId);
+  const template = document.createElement('template');
+  template.innerHTML = renderCharacterInfo(session.state, characterId);
+  const nextPanel = template.content.firstElementChild;
+  if (!nextPanel) throw new Error('The Hero reference preview could not be rendered.');
+  reconcileRenderNode(panel, nextPanel);
 }
 
 function syncPointerHeroPreview(): void {
@@ -1985,7 +2173,7 @@ function renderDiceTray(state: GameState): string {
     ? `<div class="dice-visual ${use3d ? 'dice-visual-3d' : 'dice-visual-simple'}" ${use3d ? 'data-dice-visual' : ''}>
         <div class="dice-tray-die" aria-hidden="true">${rollText}</div>
         ${use3d
-          ? `<div class="dice-3d-stage" data-dice3d-stage data-event-id="${escapeHtml(latest.eventId)}" aria-hidden="true"></div>`
+          ? `<div class="dice-3d-stage" data-dice3d-stage data-render-preserve-children data-event-id="${escapeHtml(latest.eventId)}" aria-hidden="true"></div>`
           : ''}
       </div>`
     : '';
@@ -2368,14 +2556,25 @@ function renderBalanceProfileContent(): string {
 function updateBalanceProfilePanel(): void {
   const content = document.querySelector<HTMLElement>('#balance-profile-content');
   if (!content) return;
-  const focusedId =
+  const focusedElement =
     document.activeElement instanceof HTMLElement && content.contains(document.activeElement)
-      ? document.activeElement.id
+      ? document.activeElement
       : null;
-  content.outerHTML = renderBalanceProfileContent();
+  const focusedId = focusedElement?.id ?? null;
+  const template = document.createElement('template');
+  template.innerHTML = renderBalanceProfileContent();
+  const nextContent = template.content.firstElementChild;
+  if (!nextContent) throw new Error('The balance profile panel could not be rendered.');
+  reconcileRenderNode(content, nextContent);
+  if (focusedElement && document.activeElement === focusedElement &&
+      !(focusedElement instanceof HTMLButtonElement && focusedElement.disabled)) return;
   if (focusedId) {
     const replacement = document.getElementById(focusedId);
-    if (replacement && !(replacement instanceof HTMLButtonElement && replacement.disabled)) replacement.focus();
+    if (
+      replacement &&
+      replacement !== document.activeElement &&
+      !(replacement instanceof HTMLButtonElement && replacement.disabled)
+    ) replacement.focus();
     else document.querySelector<HTMLElement>('#learning-panel-title')?.focus();
   }
 }
@@ -2774,17 +2973,19 @@ function loadSession(nextSession: GameSession): void {
 }
 
 function render(options: { focus?: string } = {}): void {
-  const previousFocus = !options.focus && document.activeElement instanceof Element && app!.contains(document.activeElement)
+  const previouslyFocusedElement =
+    !options.focus && document.activeElement instanceof Element && app!.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+  const previousFocus = previouslyFocusedElement
     ? {
-        id: document.activeElement.id,
+        id: previouslyFocusedElement.id,
         identity: FOCUS_IDENTITY_ATTRIBUTES.flatMap((attribute) => {
-          const value = document.activeElement?.getAttribute(attribute);
+          const value = previouslyFocusedElement.getAttribute(attribute);
           return value === null || value === undefined ? [] : [{ attribute, value }];
         })[0],
       }
     : null;
-  pointerPreviewCharacterId = null;
-  focusPreviewCharacterId = null;
   commandIds = new Map();
   nextCommandId = 0;
   commandsForRender = [];
@@ -2841,7 +3042,8 @@ function render(options: { focus?: string } = {}): void {
     <feComposite in="material" in2="engraving" operator="in" result="symbol" />
     ${tier !== 'exhausted' ? '<feMerge><feMergeNode in="outline" /><feMergeNode in="symbol" /></feMerge>' : ''}
   </filter>`).join('');
-  app!.innerHTML = `<div class="app-shell">
+  const template = document.createElement('template');
+  template.innerHTML = `<div class="app-shell">
     <svg class="material-definitions" aria-hidden="true" focusable="false"><defs>
       <filter id="token-brass-brightness" color-interpolation-filters="sRGB"><feComponentTransfer>
         <feFuncR type="linear" slope="1.75" intercept=".1" />
@@ -2872,11 +3074,13 @@ function render(options: { focus?: string } = {}): void {
       <span class="app-footer-copyright">&copy; 2026 Spalted Root Studio</span>
     </footer>
   </div>`;
+  reconcileRenderChildren(app!, template.content);
   announceDiceResult(currentDiceResult());
   syncDiceRenderer();
   announceGameState();
   if (options.focus) {
-    app!.querySelector<HTMLElement>(options.focus)?.focus();
+    const target = app!.querySelector<HTMLElement>(options.focus);
+    if (target && target !== document.activeElement) target.focus();
   } else if (previousFocus) {
     const target = previousFocus.id
       ? document.getElementById(previousFocus.id)
@@ -2885,8 +3089,12 @@ function render(options: { focus?: string } = {}): void {
             (element) => element.getAttribute(previousFocus.identity!.attribute) === previousFocus.identity!.value,
           )
         : null;
-    if (target instanceof HTMLElement || target instanceof SVGElement) {
-      if (!(target instanceof HTMLButtonElement && target.disabled)) target.focus();
+    if (
+      (target instanceof HTMLElement || target instanceof SVGElement) &&
+      target !== document.activeElement &&
+      !(target instanceof HTMLButtonElement && target.disabled)
+    ) {
+      target.focus();
     }
   }
   syncPointerHeroPreview();
