@@ -4,7 +4,6 @@ import {
   ACTION_REFERENCE,
   BOT_STRATEGIES,
   CORE_CHARACTERS,
-  DEFAULT_STACK_POSITIONS,
   decisionPlayerIndex,
   dashDifficultyClass,
   ENGINE_VERSION,
@@ -108,6 +107,25 @@ function toolbarMenuToggleSelector(panel: LearningPanelName): string {
   return `#${TOOLBAR_MENU_TOGGLE_IDS[panel]}`;
 }
 
+function generateSetupSeed(): number {
+  const seed = new Uint32Array(1);
+  window.crypto.getRandomValues(seed);
+  if (seed[0] === undefined) throw new Error('A random setup seed could not be generated.');
+  return seed[0];
+}
+
+const DEFAULT_PLAYER_COUNT = 2;
+const SETUP_PRESETS = {
+  fast: { characterCount: 6, stackSize: 5 },
+  standard: { characterCount: 9, stackSize: 10 },
+  epic: { characterCount: 12, stackSize: 15 },
+} as const;
+type SetupPreset = keyof typeof SETUP_PRESETS;
+
+function isSetupPreset(value: string): value is SetupPreset {
+  return Object.hasOwn(SETUP_PRESETS, value);
+}
+
 const BOT_SPEED_OPTIONS = [
   { value: 120, label: 'Fast (120 ms)' },
   { value: 400, label: 'Normal (400 ms)' },
@@ -171,6 +189,7 @@ const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   dicePresentation: 'static3d',
   d20Finish: 'brass',
 };
+let setupSeed = String(generateSetupSeed());
 const CHARACTER_ABBREVIATIONS: Record<string, string> = {
   warrior: 'Wr',
   druid: 'Dr',
@@ -1313,8 +1332,10 @@ function currentGameInteractionFocus(): string {
 function renderSetup(): string {
   const playerInputs = Array.from({ length: 6 }, (_, index) => {
     const number = index + 1;
-    const disabled = number > 2 ? 'disabled' : '';
-    return `<div class="player-seat-config" data-player-seat="${number}">
+    const active = number <= DEFAULT_PLAYER_COUNT;
+    const disabled = active ? '' : 'disabled';
+    const hidden = active ? '' : 'hidden';
+    return `<div class="player-seat-config" data-player-seat="${number}" ${hidden}>
       <label class="player-name-field" for="player-${number}">
         <span>Player ${number}</span>
         <input id="player-${number}" name="player-${number}" type="text" maxlength="32" value="Player ${number}" ${disabled} />
@@ -1336,16 +1357,12 @@ function renderSetup(): string {
       </label>
     </div>`;
   }).join('');
-  const stackSites = DEFAULT_STACK_POSITIONS.map((position, index) => {
-    const name = STACK_NAMES[index] ?? `Stack ${index + 1}`;
-    return `<span class="stack-site"><strong>${escapeHtml(name)}</strong> ${coordinateLabel(position)}</span>`;
-  }).join('');
 
   return `<main class="setup-page">
     <section class="setup-card" aria-labelledby="setup-title">
       <div class="eyebrow">Local hot-seat playtest</div>
       <h2 id="setup-title" tabindex="-1">Set up a Crossroads game</h2>
-      <p class="setup-intro">Assign each seat as human or bot, and choose a strategy independently for every bot. Bots use only engine-approved commands and deterministic seeded choices. Strategic Monte Carlo uses configurable tactical pruning and seeded rollout budgets.</p>
+      <p class="setup-intro">Assign each seat as human or bot, and choose a strategy independently for every bot.</p>
       <form id="setup-form">
         <div class="setup-grid">
           <fieldset class="setup-section">
@@ -1368,7 +1385,7 @@ function renderSetup(): string {
             <label class="field-label" for="stack-size">Cards per stack</label>
             <input id="stack-size" name="stackSize" type="number" min="3" max="15" step="1" value="5" required />
             <label class="field-label" for="seed">Seed</label>
-            <input id="seed" name="seed" type="number" min="0" step="1" value="42" required />
+            <input id="seed" name="seed" type="number" min="0" step="1" value="${escapeHtml(setupSeed)}" required />
             <label class="check-row" for="manual-dice">
               <input id="manual-dice" name="manualDice" type="checkbox" />
               <span>Enter physical d20 results manually</span>
@@ -1378,6 +1395,18 @@ function renderSetup(): string {
         </div>
         <fieldset class="setup-section roster-section">
           <legend>Character selection</legend>
+          <div class="setup-presets" role="group" aria-label="Quick game presets">
+            <button type="button" class="setup-preset-button" id="setup-preset-fast" data-setup-preset="fast">
+              <strong>Fast</strong><span>6 Heroes · 5 cards per stack</span>
+            </button>
+            <button type="button" class="setup-preset-button" id="setup-preset-standard" data-setup-preset="standard">
+              <strong>Standard</strong><span>9 Heroes · 10 cards per stack</span>
+            </button>
+            <button type="button" class="setup-preset-button" id="setup-preset-epic" data-setup-preset="epic">
+              <strong>Epic</strong><span>12 Heroes · 15 cards per stack</span>
+            </button>
+          </div>
+          <p class="field-hint">Quick presets use the Mixed Hero roster; Hero count is the shared pool size, and cards are per stack.</p>
           <div class="setup-grid selection-grid">
             <label class="selection-field" for="selection-mode">
               <span class="field-label">Selection method</span>
@@ -1401,10 +1430,6 @@ function renderSetup(): string {
           <p class="field-hint">Choose 6–10 characters from the core pool or 6–12 from the mixed pool. Random Draft uses the game seed; Player Selection presents each legal pick as an engine command.</p>
           <p class="field-hint">Core: ${CORE_CHARACTERS.map((character) => escapeHtml(character.name)).join(', ')}. Advanced: ${ALL_CHARACTERS.filter((character) => !CORE_CHARACTERS.some((core) => core.id === character.id)).map((character) => escapeHtml(character.name)).join(', ')}.</p>
         </fieldset>
-        <div class="setup-summary">
-          <strong>Default stack sites</strong>
-          <div class="stack-sites">${stackSites}</div>
-        </div>
         <button type="submit" class="primary-button">Begin game setup</button>
       </form>
     </section>
@@ -2963,6 +2988,7 @@ function syncPlayerSeatFields(activeCount: number): void {
     const config = document.querySelector<HTMLElement>(`[data-player-seat="${index}"]`);
     if (!config) continue;
     const active = index <= activeCount;
+    config.hidden = !active;
     const controller = config.querySelector<HTMLSelectElement>(`#player-${index}-control`);
     const strategyField = config.querySelector<HTMLElement>('.bot-strategy-field');
     const strategy = config.querySelector<HTMLSelectElement>(`#player-${index}-strategy`);
@@ -2973,6 +2999,27 @@ function syncPlayerSeatFields(activeCount: number): void {
     if (strategyField) strategyField.hidden = !isBot;
     if (strategy) strategy.disabled = !active || !isBot;
   }
+}
+
+function syncCharacterPoolField(): void {
+  const pool = document.querySelector<HTMLSelectElement>('#character-pool');
+  const count = document.querySelector<HTMLInputElement>('#character-count');
+  if (!pool || !count) throw new Error('The character pool and shared-Hero count controls are required.');
+  const maximum = pool.value === 'coreOnly' ? 10 : 12;
+  count.max = String(maximum);
+  if (count.value !== '' && count.valueAsNumber > maximum) count.value = String(maximum);
+}
+
+function applySetupPreset(preset: SetupPreset): void {
+  const pool = document.querySelector<HTMLSelectElement>('#character-pool');
+  const count = document.querySelector<HTMLInputElement>('#character-count');
+  const stackSize = document.querySelector<HTMLInputElement>('#stack-size');
+  if (!pool || !count || !stackSize) throw new Error('The setup preset controls are unavailable.');
+  const values = SETUP_PRESETS[preset];
+  pool.value = 'mixed';
+  syncCharacterPoolField();
+  count.value = String(values.characterCount);
+  stackSize.value = String(values.stackSize);
 }
 
 function syncMatchModeField(activeCount: number): void {
@@ -3148,6 +3195,7 @@ function executeUiAction(action: string): void {
         clearBotTimer();
         autoplayBots = false;
         session = null;
+        setupSeed = String(generateSetupSeed());
         diceSessionIdentity++;
         diceBranchIdentity = 0;
         diceEventIdentities.clear();
@@ -3347,8 +3395,7 @@ app.addEventListener('change', (event) => {
     return;
   }
   if (target.id === 'character-pool') {
-    const countInput = document.querySelector<HTMLInputElement>('#character-count');
-    if (countInput) countInput.max = (target as HTMLSelectElement).value === 'coreOnly' ? '10' : '12';
+    syncCharacterPoolField();
     return;
   }
   if (target.id === 'replay-cursor') {
@@ -3361,6 +3408,7 @@ app.addEventListener('change', (event) => {
 app.addEventListener('input', (event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement && target.id === 'manual-roll') manualRollValue = target.value;
+  if (target instanceof HTMLInputElement && target.id === 'seed') setupSeed = target.value;
 });
 
 function isBoardMode(value: string): value is BoardMode {
@@ -3409,6 +3457,16 @@ app.addEventListener('click', (event) => {
   const clickedMenu = target.closest<HTMLDetailsElement>('[data-toolbar-menu]');
   for (const menu of app!.querySelectorAll<HTMLDetailsElement>('[data-toolbar-menu][open]')) {
     if (menu !== clickedMenu) menu.open = false;
+  }
+  const setupPreset = target.closest<HTMLElement>('[data-setup-preset]')?.dataset.setupPreset;
+  if (setupPreset !== undefined) {
+    if (!isSetupPreset(setupPreset)) {
+      setFeedback('error', `Unknown game setup preset "${setupPreset}".`);
+      render({ focus: '#feedback' });
+      return;
+    }
+    applySetupPreset(setupPreset);
+    return;
   }
   const commandElement = target.closest<HTMLElement>('[data-command-index]');
   if (commandElement) {

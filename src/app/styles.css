@@ -702,6 +702,54 @@ summary:focus-visible,
   background: var(--parchment-gradient);
 }
 
+.player-seat-config[hidden] {
+  display: none;
+}
+
+.setup-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.setup-preset-button {
+  display: grid;
+  min-width: 0;
+  min-height: var(--minimum-target-size);
+  justify-items: center;
+  align-content: center;
+  gap: 0.2rem;
+  padding: 0.45rem;
+  border: var(--border-brass);
+  border-radius: var(--radius-3);
+  color: var(--focus-on-wood);
+  background: var(--wood-gradient);
+  font: inherit;
+  text-align: center;
+}
+
+.setup-preset-button:hover:not(:disabled) {
+  border-color: var(--brass-300);
+  color: #fff0bc;
+  background: var(--wood-hover-gradient);
+}
+
+.setup-preset-button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.setup-preset-button strong {
+  font-size: 0.82rem;
+}
+
+.setup-preset-button span {
+  font-size: 0.68rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
 .player-name-field {
   display: grid;
   gap: 0.28rem;
