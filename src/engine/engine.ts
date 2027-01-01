@@ -429,7 +429,10 @@ function finishActivation(draft: GameState): void {
   c.enhancedMovementUsed = false;
   draft.lastActivated = act.characterId;
   draft.activation = null;
-  log(draft, 'activationEnd', `${charName(draft, act.characterId)} is ${c.status}`, { characterId: act.characterId });
+  log(draft, 'activationEnd', `${charName(draft, act.characterId)} is ${c.status}`, {
+    characterId: act.characterId,
+    status: c.status,
+  });
   if (restoreCandidates(draft).length > 0) draft.phase = 'restore';
   else endTurn(draft);
 }

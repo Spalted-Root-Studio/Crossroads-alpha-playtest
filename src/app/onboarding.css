@@ -1,0 +1,128 @@
+.council-note {
+  color: var(--ink);
+  background: var(--parchment-gradient);
+  background-color: var(--paper);
+  border: 1px solid var(--brass-700);
+  border-radius: 0.5rem;
+  box-shadow: inset 0 0 0 3px var(--wood-800);
+  overflow-wrap: anywhere;
+}
+
+.guidance-dialog {
+  box-sizing: border-box;
+  inline-size: min(30rem, calc(100% - 1.5rem));
+  max-block-size: calc(100dvh - 1.5rem);
+  padding: clamp(1rem, 3vw, 1.7rem);
+}
+
+.guidance-dialog::backdrop {
+  background: rgb(36 23 15 / 32%);
+}
+
+/* With dimming on, unrelated panels are greyed instead, keeping the emphasised ones readable behind the note. */
+html[data-focus-dimming="true"] .guidance-dialog::backdrop {
+  background: transparent;
+}
+
+.game-layout > :is(.roster-column, .board-column, .card-wells-column),
+.turn-controls-panel > :is(.turn-prompt, .controls-card),
+.inspector-column > * {
+  transition: opacity 180ms ease, filter 180ms ease;
+}
+
+.game-layout[data-focus-regions]:not([data-focus-regions~="roster"]) > .roster-column:not(:focus-within),
+.game-layout[data-focus-regions]:not([data-focus-regions~="board"]) > .board-column:not(:focus-within),
+.game-layout[data-focus-regions]:not([data-focus-regions~="wells"]) > .card-wells-column:not(:focus-within),
+.game-layout[data-focus-regions]:not([data-focus-regions~="prompt"]) .turn-controls-panel > .turn-prompt:not(:focus-within),
+.game-layout[data-focus-regions]:not([data-focus-regions~="controls"]) .turn-controls-panel > .controls-card:not(:focus-within),
+.game-layout[data-focus-regions]:not([data-focus-regions~="dice"]) .inspector-column > .dice-tray:not(:focus-within),
+.game-layout[data-focus-regions]:not([data-focus-regions~="reference"]) .inspector-column > :not(.dice-tray):not(:focus-within) {
+  opacity: 0.45;
+  filter: grayscale(0.9);
+}
+
+html[data-focus-dimming="true"] .turn-controls-panel :is(.core-control-button, .situational-control-button):disabled {
+  filter: grayscale(1);
+}
+
+.council-note h2,
+.council-note h3 {
+  margin: 0;
+  font-family: var(--font-display);
+}
+
+.council-note p,
+.council-note ul {
+  margin: 0.55em 0;
+  line-height: 1.5;
+}
+
+.council-note ul {
+  padding-inline-start: 1.4em;
+}
+
+.council-note .guidance-eyebrow {
+  color: var(--muted);
+  font-size: 0.84em;
+  font-weight: 650;
+  margin-block-start: 0;
+}
+
+.guidance-actions,
+.tutorial-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-block-start: 1rem;
+}
+
+.council-note button:focus-visible {
+  outline: 3px solid var(--wood-900);
+  outline-offset: 3px;
+}
+
+.turn-controls-panel > .compact-note {
+  position: fixed;
+  z-index: 5;
+  inset-block-start: 4.5rem;
+  inset-inline-end: 0.75rem;
+  inline-size: min(22rem, calc(100% - 1.5rem));
+  max-block-size: min(26rem, calc(100dvh - 5.5rem));
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 0.65rem 0.9rem;
+}
+
+.compact-note .guidance-actions {
+  margin-block-start: 0.5rem;
+}
+
+.council-board-marks {
+  pointer-events: none;
+  fill: none;
+  stroke: var(--wood-700);
+  stroke-width: 4;
+  stroke-dasharray: 6 5;
+}
+
+.council-emphasis,
+[data-lesson="placement"] .placement-hero,
+[data-emphasize-dice="true"] .dice-tray {
+  outline: 3px solid var(--brass-300);
+  outline-offset: -3px;
+}
+
+[data-phase="placeCharacters"] .placement-hero:not(:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--brass-700);
+}
+
+[data-lesson="placement"] .placement-marker {
+  stroke-width: 5;
+}
+
+@media (min-width: 72rem) {
+  .guidance-dialog {
+    margin-inline: auto 1.2rem;
+    margin-block: auto 1.2rem;
+  }
+}

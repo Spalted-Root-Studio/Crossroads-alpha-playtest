@@ -321,10 +321,11 @@ export function abilityCheckModifier(state: GameState, characterId: string): num
 /** Eliminate a character; starts the full-round window when one character remains (Rulebook §Game End, ruling 20). */
 export function eliminateCharacter(draft: GameState, characterId: string, attackerId: string): void {
   const c = draft.characters[characterId]!;
+  const position = c.pos;
   c.status = 'eliminated';
   c.pos = null;
   clearRestReservation(draft, characterId);
-  log(draft, 'eliminate', `${charName(draft, characterId)} is eliminated`, { characterId, attackerId });
+  log(draft, 'eliminate', `${charName(draft, characterId)} is eliminated`, { characterId, attackerId, position });
   if (inPlay(draft).length === 1 && !draft.endWindow) {
     draft.endWindow = { turnsRemaining: draft.players.length, started: false };
     log(draft, 'endWindow', 'One character remains: a final full round begins after this activation');

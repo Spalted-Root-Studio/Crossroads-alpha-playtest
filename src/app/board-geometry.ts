@@ -1,6 +1,13 @@
+import { boardSizeForMap, xy, type BoardMap, type Pos } from '../engine/board';
+
 export const BOARD_INTERSECTION_RADIUS = 9;
 export const BOARD_INTERSECTION_STROKE_WIDTH = 3;
 export const BOARD_EDGE_STROKE_WIDTH = 3;
+
+export function boardCoordinate(position: Pos, map?: BoardMap): string {
+  const [x, y] = xy(position, boardSizeForMap(map));
+  return `${String.fromCharCode(65 + x)}${y + 1}`;
+}
 
 export interface BoardEdgeEndpoints {
   x1: number;

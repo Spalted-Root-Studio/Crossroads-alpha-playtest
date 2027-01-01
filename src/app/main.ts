@@ -36,9 +36,25 @@ import {
 import { cardView } from './card-view';
 import { cardWellViews, stackNameForIndex } from './card-wells';
 import {
+  BOT_EXPLANATION_MODES,
+  COMPACT_DURATIONS,
+  DEFAULT_ONBOARDING,
+  ONBOARDING_KEY,
+  TUTORIAL_IDS,
+  botExplanationMode,
+  focusRegions,
+  liveTutorials,
+  readOnboarding,
+  tutorialContent,
+  type OnboardingPreferences,
+  type TutorialId,
+} from './onboarding';
+import { completedBotTurns, type BotTurnSummary } from './bot-turn-summary';
+import {
   BOARD_EDGE_STROKE_WIDTH,
   BOARD_INTERSECTION_RADIUS,
   BOARD_INTERSECTION_STROKE_WIDTH,
+  boardCoordinate,
   trimBoardEdgeToIntersectionMarkers,
 } from './board-geometry';
 import { heroReferenceForId, type HeroArchetype, type HeroReference } from './hero-reference';
@@ -90,6 +106,7 @@ import {
 import type { DiceTrayRenderer } from './dice3d';
 import './styles.css';
 import './hero-reference.css';
+import './onboarding.css';
 
 type BoardCommandType = 'move' | 'dash' | 'bonusMove';
 type BoardMode = BoardCommandType | 'action';
@@ -225,6 +242,10 @@ gameAnnouncement.setAttribute('aria-label', 'Game state and latest update');
 gameAnnouncement.setAttribute('aria-live', 'polite');
 gameAnnouncement.setAttribute('aria-atomic', 'true');
 document.body.append(gameAnnouncement);
+const guidanceDialog = document.createElement('dialog');
+guidanceDialog.className = 'council-note guidance-dialog';
+guidanceDialog.setAttribute('aria-labelledby', 'guidance-title');
+document.body.append(guidanceDialog);
 const diceAnnouncement = document.createElement('div');
 diceAnnouncement.id = 'dice-announcements';
 diceAnnouncement.className = 'm8-visually-hidden';
@@ -255,6 +276,15 @@ let boardSegmentsForRender = new Map<string, Extract<BoardSelection, { kind: 'co
 let feedback: { kind: 'status' | 'error'; text: string } | null = null;
 let autoplayBots = false;
 let botTimer: number | null = null;
+type GuidanceNote = { tutorial: TutorialId; automatic: boolean } | { summary: BotTurnSummary };
+let onboarding = DEFAULT_ONBOARDING;
+let guidanceQueue: GuidanceNote[] = [];
+let guidanceNote: GuidanceNote | undefined;
+let guidanceReturnFocus: Element | null = null;
+let browsingHistory = false;
+let compactSummary: BotTurnSummary | undefined;
+let compactExpanded = false;
+let compactTimer: number | undefined;
 let activeLearningPanel: LearningPanelName | null = null;
 let lastAnnouncedGameState = '';
 let displayPreferences: DisplayPreferences = { ...DEFAULT_DISPLAY_PREFERENCES };
@@ -502,8 +532,7 @@ function noteNewDiceEvent(
 }
 
 function coordinateLabel(position: Pos, map: BoardMap = session?.config.map ?? 'standard'): string {
-  const [x, y] = xy(position, boardSizeForMap(map));
-  return `${String.fromCharCode(65 + x)}${y + 1}`;
+  return boardCoordinate(position, map);
 }
 
 function segmentLabel(segment: string, map: BoardMap = session?.config.map ?? 'standard'): string {
@@ -1257,6 +1286,12 @@ function renderBoard(state: GameState): string {
     .join('');
 
   const finalCoordinate = `${String.fromCharCode(64 + size)}${size}`;
+  const claimantPosition = state.lastClaimingCharacterId ? state.characters[state.lastClaimingCharacterId]?.pos : null;
+  const highlighted = guidanceNote && 'summary' in guidanceNote
+    ? new Set([...guidanceNote.summary.positions, ...guidanceNote.summary.stacks])
+    : guidanceNote && 'tutorial' in guidanceNote && guidanceNote.tutorial === 'scoring'
+      ? new Set([...state.stacks.map(({ pos }) => pos), ...(claimantPosition == null ? [] : [claimantPosition])])
+      : [];
   return `<svg class="board-svg" viewBox="0 0 900 900" role="group" aria-label="Crossroads ${size} by ${size} game board. Use arrow keys to browse legal choices.">
     <title>Crossroads game board. Coordinates run from A1 to ${finalCoordinate}.</title>
     <rect class="board-background" x="20" y="20" width="860" height="860" rx="18" />
@@ -1268,6 +1303,10 @@ function renderBoard(state: GameState): string {
     <g class="blocked-position-layer">${blockedPositionMarkers}</g>
     <g class="character-layer">${characterMarkers}</g>
     <g class="ward-layer">${wardMarkers}</g>
+    <g class="council-board-marks" aria-hidden="true">${[...highlighted].map((position) => {
+      const [x, y] = boardPoint(position, size);
+      return `<circle cx="${x}" cy="${y}" r="36" />`;
+    }).join('')}</g>
     <g class="node-layer">${nodes}</g>
     <g class="segment-target-layer">${segmentTargets}</g>
   </svg>`;
@@ -1288,7 +1327,7 @@ function promptFor(state: GameState): { title: string; detail: string } {
         state.characterOrder.find((id) => state.characters[id]?.pos === null);
       return {
         title: `${promptPlayerLabel(state, state.setupPlayer)}: place Heroes`,
-        detail: `Place ${characterId ? characterName(state, characterId) : 'a Hero'} at a highlighted perimeter point.`,
+        detail: `Place ${characterId ? characterName(state, characterId) : 'a Hero'} at a highlighted perimeter point, or choose another hero from the roster.`,
       };
     }
     case 'placeBarriers':
@@ -1304,12 +1343,7 @@ function promptFor(state: GameState): { title: string; detail: string } {
     case 'activation': {
       const characterId = state.activation?.characterId ?? '';
       const name = characterName(state, characterId);
-      const detail =
-        state.activation?.bonusMovePending
-          ? 'Choose a bonus move or decline.'
-          : state.activation?.choice === null
-            ? 'Choose Move, Dash, Action, Rest, or no Action.'
-            : 'Complete any remaining choice or end the activation.';
+      const detail = boardInstruction(state, commandsForRender);
       return { title: `${promptPlayerLabel(state, state.currentPlayer)}: ${name} active`, detail };
     }
     case 'trade': {
@@ -1332,9 +1366,9 @@ function promptFor(state: GameState): { title: string; detail: string } {
     case 'restore':
       return {
         title: `Waiting for ${promptPlayerLabel(state, state.currentPlayer)}: Restore`,
-        detail: state.restoreOptional
-          ? 'Choose an exhausted Hero or skip.'
-          : 'Restore is mandatory: choose an exhausted Hero.',
+        detail: commandsForRender.some((command) => command.type === 'skipRestore')
+          ? 'Choose an eligible Exhausted hero to restore, or skip Restore.'
+          : 'Restore is mandatory: choose an eligible Exhausted hero.',
       };
     case 'gameOver':
       return { title: 'Game over', detail: 'Review the final result.' };
@@ -1692,7 +1726,7 @@ function renderPromptDetail(state: GameState): string {
     state.phase === 'placeBarriers';
   const stageLabel =
     state.phase === 'placeCharacters'
-      ? 'Place Heros'
+      ? 'Place Heroes'
       : state.phase === 'placeBarriers'
         ? 'Place Barriers'
         : state.phase;
@@ -1700,7 +1734,11 @@ function renderPromptDetail(state: GameState): string {
   return `<section class="turn-prompt">
     <div class="eyebrow">${state.phase === 'gameOver' ? 'Final result' : `Turn ${state.turn || 'Setup'} · ${escapeHtml(stageLabel)}`}</div>
     <h2 id="turn-prompt"${titleClass}>${escapeHtml(prompt.title)}</h2>
-    <p>${escapeHtml(prompt.detail)}</p>
+    <p id="turn-instruction">${escapeHtml(
+      state.phase !== 'gameOver' && seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot'
+        ? 'The bot is choosing from its legal options.'
+        : prompt.detail,
+    )}</p>
     ${state.provisionalEnd ? '<p class="provisional-warning">The final card has been claimed; the engine is waiting for the pending Action.</p>' : ''}
     ${botControlsMarkup(state)}
   </section>`;
@@ -1850,16 +1888,17 @@ function renderCharacterStatus(state: GameState): string {
         const dashDc = dashDifficultyClass(state, id);
         const reservedClass = reserved ? ' is-reserved' : '';
         const lastClaimant = state.lastClaimingCharacterId === id;
+        const placing = state.phase === 'placeCharacters' && id === selectedPlacementCharacterId;
         const claimantDescriptionId = `last-claimant-roster-tooltip-${id}`;
         return `<li class="hero-roster-item status-${character.status}${reservedClass} hero-tier-${reference.tier.toLowerCase()}">
           <button
             type="button"
-            class="hero-roster-select"
+            class="hero-roster-select${placing ? ' placement-hero' : ''}"
             id="hero-roster-${escapeHtml(id)}"
             data-inspect-character="${escapeHtml(id)}"
-            aria-pressed="${inspectedCharacterId === id}"
+            aria-pressed="${state.phase === 'placeCharacters' ? placing : inspectedCharacterId === id}"
             ${lastClaimant ? `title="${escapeHtml(LAST_CLAIMANT_TOOLTIP)}" aria-describedby="${claimantDescriptionId}"` : ''}
-            aria-label="Select ${escapeHtml(reference.name)}, ${escapeHtml(reference.tier)}. ${escapeHtml(actionLabel)}. Dash DC ${dashDc}. Status ${status}.${reservationDescription ? ` ${escapeHtml(reservationDescription)}.` : ''}"
+            aria-label="Select ${escapeHtml(reference.name)}${state.phase === 'placeCharacters' && character.pos === null ? ' for placement' : ''}, ${escapeHtml(reference.tier)}. ${escapeHtml(actionLabel)}. Dash DC ${dashDc}. Status ${status}.${reservationDescription ? ` ${escapeHtml(reservationDescription)}.` : ''}"
           >
             <span class="hero-roster-token">${renderHeroTokenBadge(reference.name, `roster-${id}`, character.status)}</span>
             <span class="hero-roster-copy">
@@ -2290,16 +2329,22 @@ function renderCardWells(state: GameState): string {
   const wells = cardWellViews(state.stacks, state.config.map);
   return `<section class="card card-wells" aria-label="Card wells">
     <div class="card-well-list">${wells
-      .map((well, index) => `<section class="card-well" aria-labelledby="card-well-title-${index}">
-        <div class="card-well-heading">
-          <span class="card-well-crest" aria-hidden="true">${stackCrestMarkup(well.name, 20, 20)}</span>
-          <h4 id="card-well-title-${index}">${escapeHtml(well.name)}</h4>
-        </div>
-        <div class="card-well-face">
-          ${well.topCard ? renderCardFace(well.topCard) : '<span class="card-well-empty">No cards</span>'}
-        </div>
-        <p class="card-well-count">${well.count} ${well.count === 1 ? 'card' : 'cards'}</p>
-      </section>`)
+      .map((well, index) => {
+        const { position } = well;
+        const marked = position !== undefined && guidanceNote && ('summary' in guidanceNote
+          ? guidanceNote.summary.stacks.has(position)
+          : guidanceNote.tutorial === 'scoring');
+        return `<section class="card-well${marked ? ' council-emphasis' : ''}" aria-labelledby="card-well-title-${index}">
+          <div class="card-well-heading">
+            <span class="card-well-crest" aria-hidden="true">${stackCrestMarkup(well.name, 20, 20)}</span>
+            <h4 id="card-well-title-${index}">${escapeHtml(well.name)}</h4>
+          </div>
+          <div class="card-well-face">
+            ${well.topCard ? renderCardFace(well.topCard) : '<span class="card-well-empty">No cards</span>'}
+          </div>
+          <p class="card-well-count">${well.count} ${well.count === 1 ? 'card' : 'cards'}</p>
+        </section>`;
+      })
       .join('')}</div>
   </section>`;
 }
@@ -2435,33 +2480,23 @@ function renderResult(state: GameState, idPrefix = ''): string {
 }
 
 function boardInstruction(state: GameState, commands: Command[]): string {
-  if (seatForPlayer(state.config, decisionPlayerIndex(state)).controller === 'bot') {
-    return `Waiting for ${promptPlayerLabel(state, decisionPlayerIndex(state))}. Use the autoplay control to pause or resume.`;
+  if (commands.some((command) => command.type === 'bonusMove')) {
+    return 'Critical success! Choose a highlighted bonus destination or decline the move.';
   }
-  if (state.phase === 'selectCharacters') return 'Choose one of the engine-approved character selections in Game controls.';
-  if (state.phase === 'placeCharacters') {
-    const characterId =
-      state.characterOrder.find((id) => id === selectedPlacementCharacterId && state.characters[id]?.pos === null) ??
-      state.characterOrder.find((id) => state.characters[id]?.pos === null);
-    return `Place ${characterId ? characterName(state, characterId) : 'a Hero'} at a highlighted perimeter intersection.`;
+  if (!boardModes(commands).includes(selectedBoardMode)) {
+    if (commands.some((command) => command.type === 'endActivation')) return 'End the activation in Game controls.';
+    return 'Choose an available option in Game controls.';
   }
-  if (state.phase === 'placeBarriers') return 'Select a highlighted barrier segment away from a crossing; crossing diagonals are separate.';
-  if (state.phase === 'turn') return 'Select a highlighted ready character to activate.';
-  if (state.phase === 'restore') {
-    return state.restoreOptional
-      ? 'Select an exhausted character to restore, or skip Restore in the controls.'
-      : 'Restore is mandatory; select a highlighted exhausted character.';
+  if (selectedBoardMode === 'move') {
+    return 'Choose a highlighted destination, or another available option in Game controls.';
   }
-  if (state.phase !== 'activation') return 'Coordinates run from A1 to I9.';
-  if (selectedBoardMode === 'move') return 'Select a highlighted destination for the ordinary Move.';
   if (selectedBoardMode === 'dash') {
     const characterId = state.activation?.characterId ?? '';
     const character = state.config.characters.find((candidate) => candidate.id === characterId);
     const dc = dashDifficultyClass(state, characterId);
     const stride = character?.passives?.includes('stride') ? '; Stride can enhance only Dash' : '';
-    return `Choose a highlighted Dash destination before rolling against DC ${dc}${stride}, or forfeit Dash in the controls.`;
+    return `Choose a highlighted Dash destination, then roll a d20 against DC ${dc}${stride}. You can also forfeit Dash.`;
   }
-  if (selectedBoardMode === 'bonusMove') return 'Select a highlighted bonus destination or decline the bonus in the controls.';
   const actionTypes = legalActionTypeOptions(state, commands);
   if (selectedBoardMode === 'action' && actionTypes.length > 0 && selectedActionType === null) {
     return `Choose ${actionTypes.map((option) => option.label).join(' or ')} in the controls, then select a highlighted board choice.`;
@@ -2498,12 +2533,18 @@ function renderGame(): string {
   prepareBoardSelections(state, botTurn ? [] : commandsForRender);
   const phaseControls = botTurn ? '' : renderPhaseControls(state, commandsForRender);
   const board = renderBoard(state);
+  const lesson = guidanceNote && 'tutorial' in guidanceNote ? guidanceNote.tutorial : '';
+  const regions = onboarding.focusDimming
+    ? focusRegions(guidanceNote ?? { phase: state.phase, humanDecision: !botTurn }).join(' ')
+    : '';
+  const emphasizeDice = lesson === 'barriers' || lesson === 'criticalSuccess' || lesson === 'criticalFailure' ||
+    Boolean(guidanceNote && 'summary' in guidanceNote && guidanceNote.summary.rolled);
 
-  return `<main class="game-layout" id="game-root" data-phase="${state.phase}">
+  return `<main class="game-layout" id="game-root" data-phase="${state.phase}" data-lesson="${lesson}" data-emphasize-dice="${emphasizeDice}"${regions ? ` data-focus-regions="${regions}"` : ''}>
     <section class="board-column" aria-label="Game board">
       <section class="card board-card">
-        <div class="board-viewport" role="group" aria-label="Board interaction" aria-describedby="board-instruction" tabindex="-1">${board}</div>
-        <p class="board-help sr-only" id="board-instruction">${escapeHtml(boardInstruction(state, commandsForRender))} Use arrow keys to browse highlighted board choices, then Enter or Space to select. Action types and setup options appear in Game controls.</p>
+        <div class="board-viewport" role="group" aria-label="Board interaction" aria-describedby="turn-instruction board-instruction" tabindex="-1">${board}</div>
+        <p class="board-help sr-only" id="board-instruction">Use arrow keys to browse highlighted board choices, then Enter or Space to select. Action types and setup options appear in Game controls.</p>
       </section>
     </section>
     <section class="turn-controls-panel" aria-label="Turn information and game controls">
@@ -2515,6 +2556,7 @@ function renderGame(): string {
           ${phaseControls ? `<details class="phase-extra-controls"><summary>More legal choices and details</summary><div class="phase-extra-controls-content">${phaseControls}</div></details>` : ''}
         </div>
       </section>
+      ${renderCompactSummary()}
     </section>
     <aside class="roster-column" aria-label="Shared character roster">
       ${renderCharacterStatus(state)}
@@ -2838,6 +2880,31 @@ function renderSettingsContent(): string {
         </select>
       </label>
     </fieldset>
+    <fieldset class="settings-group">
+      <legend>Learning and explanations</legend>
+      <label class="setting-checkbox">
+        <input id="settings-onboarding" type="checkbox" ${onboarding.enabled ? 'checked' : ''} />
+        <span>Show contextual tutorials</span>
+      </label>
+      <label class="setting-checkbox">
+        <input id="settings-focus-dimming" type="checkbox" ${onboarding.focusDimming ? 'checked' : ''} />
+        <span>Dim unrelated controls during guidance and setup</span>
+      </label>
+      <p class="setting-hint">Greys out panels that are not needed for the current step. Dimmed controls still work and brighten when focused.</p>
+      <label class="setting-field">
+        <span>The Opponent's Play</span>
+        <select id="settings-bot-explanations">
+          ${BOT_EXPLANATION_MODES.map((mode) => `<option value="${mode}" ${onboarding.botMode === mode ? 'selected' : ''}>${mode[0]!.toUpperCase()}${mode.slice(1)}</option>`).join('')}
+        </select>
+      </label>
+      <p class="setting-hint">Guided pauses at the end of a bot turn. Compact shows a brief note without pausing. Off leaves the events in the game log. Bot-only games do not show explanations.</p>
+      <label class="setting-field">
+        <span>Compact notification duration</span>
+        <select id="settings-compact-duration">
+          ${COMPACT_DURATIONS.map((ms) => `<option value="${ms}" ${onboarding.compactMs === ms ? 'selected' : ''}>${ms / 1000} seconds</option>`).join('')}
+        </select>
+      </label>
+    </fieldset>
     <section class="settings-group" aria-labelledby="setup-preferences-title">
       <h3 id="setup-preferences-title">Game setup</h3>
       <p>Seat controllers, bot strategies, character selection, and manual or seeded dice are set in the existing game setup form.</p>
@@ -2854,7 +2921,7 @@ function renderLearningPanel(): string {
   if (!activeLearningPanel) return '';
 
   const details: Record<LearningPanelName, { title: string; eyebrow: string }> = {
-    tutorial: { title: 'Tutorial game', eyebrow: 'Optional text guide' },
+    tutorial: { title: 'Tutorial game', eyebrow: 'Contextual guides' },
     rules: { title: 'Rules', eyebrow: 'Pinned rules reference' },
     stats: { title: 'Scores', eyebrow: 'Live scoreboard' },
     report: { title: 'Report', eyebrow: 'Completed-game report' },
@@ -2870,12 +2937,8 @@ function renderLearningPanel(): string {
     : activeLearningPanel === 'settings'
       ? renderSettingsContent()
     : activeLearningPanel === 'tutorial'
-      ? `<ol class="learning-steps">
-        <li><h3>Set up</h3><p>Choose the seats, character-selection method, and Core-only or Mixed pool in setup, then start the game. This guide and the Rules reference are available before play.</p></li>
-        <li><h3>Follow the turn prompt</h3><p>The active prompt names the current phase and the next decision. Use it together with the controls in Game controls.</p></li>
-        <li><h3>Choose highlighted options</h3><p>Highlighted board destinations and targets are the engine-generated legal choices for the current decision. Select one of those choices; the highlights update as the game advances.</p></li>
-        <li><h3>Finish a turn</h3><p>Complete the required choices and use any turn-completion control offered in Game controls. The prompt advances when the activation is complete; optional choices can be taken or skipped using the offered controls.</p></li>
-      </ol>`
+      ? `<p>Open any guide at any time, even with automatic tutorials turned off.</p>
+      <div class="tutorial-links">${TUTORIAL_IDS.map((id) => `<button type="button" class="toolbar-button" data-tutorial="${id}">${escapeHtml(tutorialContent(id).title)}</button>`).join('')}</div>`
     : activeLearningPanel === 'rules'
       ? `<p class="rules-revision"><strong>Pinned rulebook source:</strong> ${escapeHtml(RULEBOOK.path)} · commit <code>${escapeHtml(RULEBOOK.commit)}</code></p>
         <p class="rules-version"><strong>Current ruleset:</strong> ${escapeHtml(PLAYTEST_RULESET.id)} ${escapeHtml(PLAYTEST_RULESET.version)} <span class="experimental-label">Experimental playtest rules</span></p>
@@ -2962,7 +3025,9 @@ function botControlsMarkup(state: GameState): string {
   if (!hasBotSeats(state.config) || state.phase === 'gameOver') return '';
   const player = decisionPlayerIndex(state);
   const seat = seatForPlayer(state.config, player);
-  const status = seat.controller === 'human'
+  const status = guidanceNote && 'summary' in guidanceNote
+    ? 'Autoplay is waiting for you to continue.'
+    : seat.controller === 'human'
       ? autoplayBots
         ? `Waiting for ${promptPlayerLabel(state, player)}; autoplay is on.`
         : `Waiting for ${promptPlayerLabel(state, player)}; autoplay is paused.`
@@ -2990,19 +3055,150 @@ function clearBotTimer(): void {
   }
 }
 
+function saveOnboarding(next: OnboardingPreferences): void {
+  onboarding = next;
+  try {
+    window.localStorage.setItem(ONBOARDING_KEY, JSON.stringify(next));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Browser storage is unavailable.';
+    setFeedback('error', `Learning preferences apply for this visit but could not be saved: ${detail}`);
+  }
+}
+
+function clearCompactSummary(): void {
+  window.clearTimeout(compactTimer);
+  compactTimer = undefined;
+  compactSummary = undefined;
+  compactExpanded = false;
+}
+
+function expireCompactSummary(): void {
+  window.clearTimeout(compactTimer);
+  compactTimer = window.setTimeout(() => {
+    if (app!.querySelector('#compact-opponent-play')?.contains(document.activeElement)) {
+      expireCompactSummary();
+      return;
+    }
+    clearCompactSummary();
+    render();
+  }, onboarding.compactMs);
+}
+
+function resetGuidance(history: boolean): void {
+  guidanceQueue = [];
+  guidanceNote = undefined;
+  guidanceReturnFocus = null;
+  guidanceDialog.close();
+  clearCompactSummary();
+  browsingHistory = history;
+}
+
+function advanceGuidance(): void {
+  guidanceNote = guidanceQueue.shift();
+  if (!guidanceNote) return;
+  clearBotTimer();
+  if ('tutorial' in guidanceNote && guidanceNote.automatic) {
+    saveOnboarding({ ...onboarding, seen: [...onboarding.seen, guidanceNote.tutorial] });
+  }
+}
+
+function observeLivePlay(state: GameState, previous?: GameState): void {
+  if (browsingHistory || activeLearningPanel === 'history' || activeLearningPanel === 'replay') return;
+  const tutorials = liveTutorials(state, onboarding, previous).map((tutorial) => ({ tutorial, automatic: true }));
+  const mode = botExplanationMode(state, onboarding);
+  const summaries = previous && mode !== 'off' ? completedBotTurns(previous, state) : [];
+  if (mode === 'compact' && summaries.length && !compactExpanded) {
+    compactSummary = summaries.at(-1);
+    expireCompactSummary();
+  }
+  guidanceQueue.push(
+    ...tutorials.filter(({ tutorial }) => tutorial === 'criticalSuccess' || tutorial === 'criticalFailure'),
+    ...(mode === 'guided' ? summaries.map((summary) => ({ summary })) : []),
+    ...tutorials.filter(({ tutorial }) => tutorial !== 'criticalSuccess' && tutorial !== 'criticalFailure'),
+  );
+  if (!guidanceNote) advanceGuidance();
+}
+
+function summaryLines(summary: BotTurnSummary): string {
+  return `<ul>${summary.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`;
+}
+
+function renderCompactSummary(): string {
+  if (!compactSummary) return '';
+  const { player, hero, lines, turn } = compactSummary;
+  return `<section id="compact-opponent-play" class="council-note compact-note" aria-labelledby="compact-play-title">
+    <h3 id="compact-play-title">The Opponent's Play</h3>
+    <p>${escapeHtml(`Turn ${turn} · ${player}${hero ? ` · ${hero}` : ''}`)}</p>
+    <div id="compact-play-details">${compactExpanded ? summaryLines(compactSummary) : `<p>${escapeHtml(lines[0]!)}</p>`}</div>
+    <div class="guidance-actions">
+      <button id="compact-play-toggle" type="button" class="toolbar-button" aria-controls="compact-play-details" aria-expanded="${compactExpanded}">${compactExpanded ? 'Show less' : 'Read full explanation'}</button>
+      <button id="compact-play-dismiss" type="button" class="toolbar-button">Dismiss</button>
+    </div>
+  </section>`;
+}
+
+function showGuidanceDialog(): void {
+  if (!guidanceNote || guidanceDialog.open) return;
+  const note = guidanceNote;
+  const lesson = 'tutorial' in note ? tutorialContent(note.tutorial, session?.state, note.automatic) : undefined;
+  guidanceDialog.innerHTML = `
+    <p class="guidance-eyebrow">${'summary' in note ? `Turn ${note.summary.turn} · ${escapeHtml(note.summary.player)}` : 'Crossroads guide'}</p>
+    <h2 id="guidance-title" tabindex="-1">${lesson ? escapeHtml(lesson.title) : "The Opponent's Play"}</h2>
+    <div id="guidance-content">${'summary' in note ? `${note.summary.hero ? `<h3>${escapeHtml(note.summary.hero)}</h3>` : ''}${summaryLines(note.summary)}` : lesson!.paragraphs.map((text) => `<p>${escapeHtml(text)}</p>`).join('')}</div>
+    <div class="guidance-actions">
+      <button type="button" class="primary-button" autofocus>${escapeHtml(lesson?.button ?? 'Continue')}</button>
+      ${lesson ? '<button type="button" class="toolbar-button">Dismiss</button>' : ''}
+    </div>`;
+  if (lesson) guidanceDialog.setAttribute('aria-describedby', 'guidance-content');
+  else guidanceDialog.removeAttribute('aria-describedby');
+  guidanceReturnFocus ??= document.activeElement;
+  guidanceDialog.showModal();
+  if (guidanceDialog.scrollHeight > guidanceDialog.clientHeight) {
+    guidanceDialog.querySelector<HTMLElement>('#guidance-title')?.focus({ preventScroll: true });
+    guidanceDialog.scrollTop = 0;
+  }
+}
+
+function dismissGuidance(): void {
+  const returnFocus = guidanceReturnFocus;
+  const returningFromAutomaticNote = guidanceNote && ('summary' in guidanceNote || guidanceNote.automatic);
+  guidanceDialog.close();
+  guidanceNote = undefined;
+  guidanceReturnFocus = null;
+  advanceGuidance();
+  const target = returnFocus instanceof HTMLElement || returnFocus instanceof SVGElement ? returnFocus : null;
+  if (!target?.isConnected || target === document.body || (target instanceof HTMLButtonElement && target.disabled) ||
+      (returningFromAutomaticNote && !isBotTurn() && target.matches('[data-ui-action="toggle-bot-autoplay"]'))) {
+    render({ focus: currentGameInteractionFocus() });
+  } else {
+    target.focus({ preventScroll: true });
+    render();
+  }
+  scheduleBotStep();
+}
+
+guidanceDialog.addEventListener('click', (event) => {
+  if (event.target instanceof HTMLButtonElement) dismissGuidance();
+});
+guidanceDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  dismissGuidance();
+});
+
 function scheduleBotStep(): void {
-  if (!session || !autoplayBots || botTimer !== null || !isBotTurn()) return;
+  if (!session || !autoplayBots || guidanceNote || botTimer !== null || !isBotTurn()) return;
   botTimer = window.setTimeout(runAutoBotStep, displayPreferences.botSpeedMs);
 }
 
 function runAutoBotStep(): void {
   botTimer = null;
-  if (!session || !autoplayBots || !isBotTurn()) {
+  if (!session || !autoplayBots || guidanceNote || !isBotTurn()) {
     render();
     return;
   }
   try {
     const diceCommand = prepareDiceCommand();
+    const previous = session.state;
     session = stepBot(session);
     diceHistoryNavigation = false;
     noteNewDiceEvent(
@@ -3012,6 +3208,7 @@ function runAutoBotStep(): void {
     );
     resetBoardSelection();
     feedback = null;
+    observeLivePlay(session.state, previous);
     scheduleBotStep();
     render();
   } catch (error) {
@@ -3024,6 +3221,7 @@ function runAutoBotStep(): void {
 
 function loadSession(nextSession: GameSession): void {
   clearBotTimer();
+  resetGuidance(true);
   session = nextSession;
   diceSessionIdentity++;
   diceBranchIdentity = 0;
@@ -3035,6 +3233,7 @@ function loadSession(nextSession: GameSession): void {
 }
 
 function render(options: { focus?: string } = {}): void {
+  document.documentElement.dataset.focusDimming = String(onboarding.focusDimming);
   const previouslyFocusedElement =
     !options.focus && document.activeElement instanceof Element && app!.contains(document.activeElement)
       ? document.activeElement
@@ -3131,6 +3330,9 @@ function render(options: { focus?: string } = {}): void {
     ${renderLearningPanel()}
     ${feedbackMarkup}
     ${session ? renderGame() : renderSetup()}
+    <span id="compact-play-announcement" class="sr-only" role="status">${compactSummary
+      ? escapeHtml(`The Opponent's Play. ${compactSummary.player}, turn ${compactSummary.turn}. ${compactSummary.lines[0]}`)
+      : ''}</span>
     <footer class="app-footer">
       <span>Engine ${escapeHtml(ENGINE_VERSION)} · Rulebook ${escapeHtml(RULEBOOK.commit.slice(0, 7))} · All legal choices are engine-generated</span>
       <span class="app-footer-copyright">&copy; 2026 Spalted Root Studio</span>
@@ -3161,6 +3363,7 @@ function render(options: { focus?: string } = {}): void {
   }
   syncFocusHeroPreview();
   syncPointerHeroPreview();
+  showGuidanceDialog();
 }
 
 function announceGameState(): void {
@@ -3183,7 +3386,7 @@ function announceGameState(): void {
           : '';
   const parts = [
     prompt.title,
-    prompt.detail,
+    document.getElementById('turn-instruction')?.textContent ?? prompt.detail,
     selectionAnnouncement,
     commandCount > 0 ? `${commandCount} legal choices available.` : '',
     latestEvent ? `Latest event: ${latestEvent}` : '',
@@ -3210,7 +3413,7 @@ function resetBoardSelection(): void {
 }
 
 function performCommand(command: Command): void {
-  if (!session) return;
+  if (!session || guidanceNote) return;
   const previousInspectedCharacterId = inspectedCharacterId;
   let selected = command;
   if (
@@ -3228,6 +3431,7 @@ function performCommand(command: Command): void {
   }
   try {
     const diceCommand = prepareDiceCommand();
+    const previous = session.state;
     session = applyCommand(session, selected);
     diceHistoryNavigation = false;
     noteNewDiceEvent(
@@ -3245,6 +3449,8 @@ function performCommand(command: Command): void {
     }
     feedback = null;
     resetBoardSelection();
+    browsingHistory = false;
+    observeLivePlay(session.state, previous);
     scheduleBotStep();
     render({ focus: currentGameInteractionFocus() });
   } catch (error) {
@@ -3403,6 +3609,7 @@ function startGame(form: HTMLFormElement): void {
   try {
     clearBotTimer();
     session = startSession(config);
+    resetGuidance(false);
     diceSessionIdentity++;
     diceBranchIdentity = 0;
     diceEventIdentities.clear();
@@ -3412,6 +3619,7 @@ function startGame(form: HTMLFormElement): void {
     selectedPlacementCharacterId = characters[0]?.id ?? '';
     resetBoardSelection();
     feedback = null;
+    observeLivePlay(session.state);
     scheduleBotStep();
     render({ focus: currentGameInteractionFocus() });
   } catch (error) {
@@ -3428,6 +3636,7 @@ function executeUiAction(action: string): void {
         if (!session) return;
         clearBotTimer();
         session = undoSession(session);
+        resetGuidance(true);
         diceHistoryNavigation = true;
         diceAnimationRequest = null;
         resetBoardSelection();
@@ -3447,6 +3656,7 @@ function executeUiAction(action: string): void {
         if (!session) return;
         clearBotTimer();
         session = redoSession(session);
+        resetGuidance(true);
         diceHistoryNavigation = true;
         diceAnimationRequest = null;
         resetBoardSelection();
@@ -3499,7 +3709,10 @@ function executeUiAction(action: string): void {
       case 'toggle-bot-autoplay':
         if (!session || !hasBotSeats(session.config)) return;
         autoplayBots = !autoplayBots;
-        if (autoplayBots) scheduleBotStep();
+        if (autoplayBots) {
+          browsingHistory = false;
+          scheduleBotStep();
+        }
         else clearBotTimer();
         render({ focus: '[data-ui-action="toggle-bot-autoplay"]' });
         return;
@@ -3508,6 +3721,7 @@ function executeUiAction(action: string): void {
         clearBotTimer();
         autoplayBots = false;
         session = null;
+        resetGuidance(false);
         setupSeed = String(generateSetupSeed());
         diceSessionIdentity++;
         diceBranchIdentity = 0;
@@ -3536,6 +3750,7 @@ function seekReplayCursor(cursor: number, focus: string): void {
     clearBotTimer();
     autoplayBots = false;
     session = seekSession(session, cursor);
+    resetGuidance(true);
     diceHistoryNavigation = true;
     diceAnimationRequest = null;
     resetBoardSelection();
@@ -3586,6 +3801,7 @@ function undoBoardActivation(characterId: string): boolean {
   if (lastCommand?.type !== 'activate' || lastCommand.characterId !== characterId) return false;
 
   session = undoSession(session);
+  resetGuidance(true);
   diceHistoryNavigation = true;
   diceAnimationRequest = null;
   feedback = null;
@@ -3623,6 +3839,37 @@ app.addEventListener('submit', (event) => {
 app.addEventListener('change', (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
+  if (target instanceof HTMLInputElement && target.id === 'settings-onboarding') {
+    feedback = null;
+    saveOnboarding({ ...onboarding, enabled: target.checked });
+    render({ focus: '#settings-onboarding' });
+    return;
+  }
+  if (target instanceof HTMLInputElement && target.id === 'settings-focus-dimming') {
+    feedback = null;
+    saveOnboarding({ ...onboarding, focusDimming: target.checked });
+    render({ focus: '#settings-focus-dimming' });
+    return;
+  }
+  if (target instanceof HTMLSelectElement && (target.id === 'settings-bot-explanations' || target.id === 'settings-compact-duration')) {
+    const botMode = target.id === 'settings-bot-explanations'
+      ? BOT_EXPLANATION_MODES.find((mode) => mode === target.value)
+      : onboarding.botMode;
+    const compactMs = target.id === 'settings-compact-duration'
+      ? COMPACT_DURATIONS.find((ms) => String(ms) === target.value)
+      : onboarding.compactMs;
+    if (!botMode || !compactMs) {
+      setFeedback('error', 'Choose a listed explanation mode and notification duration.');
+      render({ focus: '#feedback' });
+      return;
+    }
+    feedback = null;
+    saveOnboarding({ ...onboarding, botMode, compactMs });
+    if (botMode !== 'compact') clearCompactSummary();
+    else if (compactSummary && !compactExpanded) expireCompactSummary();
+    render({ focus: `#${target.id}` });
+    return;
+  }
   if (target.id === 'settings-text-size') {
     const textSize = (target as HTMLSelectElement).value;
     if (textSize !== 'standard' && textSize !== 'large') {
@@ -3765,6 +4012,26 @@ app.addEventListener('focusout', (event) => {
 app.addEventListener('click', (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  const tutorial = target.closest<HTMLButtonElement>('[data-tutorial]')?.dataset.tutorial;
+  const tutorialId = TUTORIAL_IDS.find((id) => id === tutorial);
+  if (tutorialId) {
+    guidanceQueue.push({ tutorial: tutorialId, automatic: false });
+    advanceGuidance();
+    render();
+    return;
+  }
+  if (target.closest('#compact-play-toggle') && compactSummary) {
+    compactExpanded = !compactExpanded;
+    if (compactExpanded) window.clearTimeout(compactTimer);
+    else expireCompactSummary();
+    render({ focus: '#compact-play-toggle' });
+    return;
+  }
+  if (target.closest('#compact-play-dismiss') && compactSummary) {
+    clearCompactSummary();
+    render({ focus: currentGameInteractionFocus() });
+    return;
+  }
   const clickedMenu = target.closest<HTMLDetailsElement>('[data-toolbar-menu]');
   for (const menu of app!.querySelectorAll<HTMLDetailsElement>('[data-toolbar-menu][open]')) {
     if (menu !== clickedMenu) menu.open = false;
@@ -3849,6 +4116,10 @@ app.addEventListener('click', (event) => {
   const inspectedId = inspection?.getAttribute('data-inspect-character');
   if (inspectedId && session?.state.characters[inspectedId]) {
     const state = session.state;
+    if (state.phase === 'placeCharacters' && !isBotTurn() &&
+        commandsForRender.some((command) => command.type === 'placeCharacter' && command.characterId === inspectedId)) {
+      selectedPlacementCharacterId = inspectedId;
+    }
     const actionTargetIsLegal =
       selectedBoardMode === 'action' &&
       actionCommands(commandsForRender).some((command) => {
@@ -3918,6 +4189,7 @@ app.addEventListener('click', (event) => {
   if (panel === 'replay' || panel === 'history') {
     clearBotTimer();
     autoplayBots = false;
+    resetGuidance(true);
   }
   activeLearningPanel = activeLearningPanel === panel ? null : panel;
   render({
@@ -3979,6 +4251,12 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : 'Saved display preferences could not be read.';
   setFeedback('error', `Local display preferences could not be loaded: ${message}`);
+}
+try {
+  onboarding = readOnboarding(window.localStorage.getItem(ONBOARDING_KEY));
+} catch (error) {
+  const message = error instanceof Error ? error.message : 'Saved learning preferences could not be read.';
+  setFeedback('error', `Local learning preferences could not be loaded: ${message}`);
 }
 applyDisplayPreferences();
 render();

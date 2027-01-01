@@ -1,4 +1,4 @@
-import type { BoardMap, Card, Stack } from '../engine';
+import type { BoardMap, Card, Pos, Stack } from '../engine';
 import { cardView } from './card-view';
 
 export const STACK_NAMES = ['King\'s Reach', 'Wyrmholt', 'Elderwood'] as const;
@@ -9,6 +9,7 @@ export function stackNameForIndex(index: number, map?: BoardMap): string {
 
 export interface CardWellView {
   name: string;
+  position: Pos | undefined;
   count: number;
   topCard: Card | null;
   topView: ReturnType<typeof cardView> | null;
@@ -23,6 +24,7 @@ export function cardWellViews(stacks: readonly Stack[], map?: BoardMap): CardWel
     const topCard = stack?.cards.at(-1) ?? null;
     return {
       name,
+      position: stack?.pos,
       count: stack?.cards.length ?? 0,
       topCard,
       topView: topCard ? cardView(topCard) : null,
