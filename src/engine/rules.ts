@@ -54,7 +54,8 @@ export function isPositionBlocked(state: GameState, position: Pos): boolean {
   return state.blockedPositions.some((blocked) => blocked.position === position);
 }
 
-function ordinaryMovementDestinationsFrom(state: GameState, from: Pos): Pos[] {
+/** Legal one-segment steps from a position, without character-specific movement bonuses. */
+export function ordinaryMovementDestinationsFrom(state: GameState, from: Pos): Pos[] {
   if (isPositionBlocked(state, from)) return [];
   const size = boardSizeForMap(state.config.map);
   const out: Pos[] = [];

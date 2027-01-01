@@ -5,18 +5,16 @@ import {
   cardPoints,
   canMoveOrAct,
   decisionPlayerIndex,
-  isOccupied,
-  isPositionBlocked,
-  isSegmentBlocked,
   legalCommands,
   matchGroupIndexForPlayer,
   matchGroups,
   matchStandings,
   normalMoveDestinations,
+  ordinaryMovementDestinationsFrom,
   randInt,
   restoreCandidates,
   rollD20,
-  segKey,
+  xy,
   type BotStrategy,
   type Command,
   type GameState,
@@ -715,10 +713,8 @@ function playerRestoreOptions(
 }
 
 function geometricDistance(from: number, to: number, size: number): number {
-  const fromX = from % size;
-  const fromY = Math.floor(from / size);
-  const toX = to % size;
-  const toY = Math.floor(to / size);
+  const [fromX, fromY] = xy(from, size);
+  const [toX, toY] = xy(to, size);
   return Math.max(Math.abs(fromX - toX), Math.abs(fromY - toY));
 }
 
@@ -734,6 +730,7 @@ function playerPositionPotential(
   player: number,
   restoreOptions: ReadonlySet<string>,
 ): PlayerPositionPotential {
+  const size = boardSizeForMap(state.config.map);
   let readyHeroes = 0;
   let actionOptions = 0;
   const stackValues = new Map<number, number>();
@@ -755,15 +752,11 @@ function playerPositionPotential(
     for (const stack of state.stacks) {
       const top = stack.cards.at(-1);
       if (!top) continue;
-      const distance = geometricDistance(hero.pos, stack.pos, boardSizeForMap(state.config.map));
+      const distance = geometricDistance(hero.pos, stack.pos, size);
       const points = cardPoints(top);
       const routeValue = points / (1 + distance * 0.7);
       const clearAdjacentRoute =
-        distance === 1 &&
-        !isPositionBlocked(state, hero.pos) &&
-        !isPositionBlocked(state, stack.pos) &&
-        !isOccupied(state, stack.pos) &&
-        !isSegmentBlocked(state, segKey(hero.pos, stack.pos));
+        distance === 1 && ordinaryMovementDestinationsFrom(state, hero.pos).includes(stack.pos);
       const nearValue = clearAdjacentRoute
         ? points * 0.35
         : distance === 2
@@ -844,18 +837,15 @@ interface RolloutCommandEvaluation {
 }
 
 function treasureOpportunityAt(state: GameState, position: number): number {
+  const size = boardSizeForMap(state.config.map);
   let value = 0;
   for (const stack of state.stacks) {
     const top = stack.cards.at(-1);
     if (!top) continue;
-    const distance = geometricDistance(position, stack.pos, boardSizeForMap(state.config.map));
+    const distance = geometricDistance(position, stack.pos, size);
     const points = cardPoints(top);
     const clearAdjacentRoute =
-      distance === 1 &&
-      !isPositionBlocked(state, position) &&
-      !isPositionBlocked(state, stack.pos) &&
-      !isOccupied(state, stack.pos) &&
-      !isSegmentBlocked(state, segKey(position, stack.pos));
+      distance === 1 && ordinaryMovementDestinationsFrom(state, position).includes(stack.pos);
     value += points / (1 + distance * 0.8) + (clearAdjacentRoute ? points * 0.25 : 0);
   }
   return value;
